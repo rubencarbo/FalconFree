@@ -28,8 +28,8 @@ export const HANDLING = {
   tau: 0.06,
   /** curva del stick (1 = lineal): algo más fino en los toques pequeños */
   expo: 1.25,
-  /** freno por segundo al ir arrastrándose pegado al muro */
-  scrape: 0.08,
+  /** freno por segundo al ir arrastrándose pegado al muro (suave: solo se nota si se abusa) */
+  scrape: 0.03,
   /** cuánto tarda en recuperar la velocidad punta (s) */
   accTau: 2,
 };
@@ -483,7 +483,7 @@ export function makeCarver(t: HoverTrack): (b: Box) => boolean {
 
 // ---------------------------------------------------------------- Texturas
 function roadTexture() {
-  const W = 64;
+  const W = 128;
   const H = 64;
   const d = new Uint8Array(W * H * 4);
   for (let y = 0; y < H; y++)
@@ -493,9 +493,9 @@ function roadTexture() {
       let c = [70, 76, 88];
       const n = ((x * 73856093) ^ (y * 19349663)) & 7;
       c = c.map((v) => v + n - 3);
-      // Bandas rojas y blancas en los bordes
-      if (u < 0.1 || u > 0.9) c = y < H / 2 ? [214, 50, 60] : [240, 240, 240];
-      else if (u < 0.125 || u > 0.875) c = [235, 235, 235];
+      // Bandas rojas y blancas estrechas en los bordes (1,7 m) y la línea blanca de borde
+      if (u < 0.047 || u > 0.953) c = y < H / 2 ? [214, 50, 60] : [240, 240, 240];
+      else if (u < 0.063 || u > 0.937) c = [235, 235, 235];
       // Líneas de carril discontinuas y flechas de dirección
       else if ((Math.abs(u - 0.375) < 0.016 || Math.abs(u - 0.625) < 0.016) && y % 32 < 18) c = [225, 225, 215];
       d.set([c[0], c[1], c[2], 255], o);
