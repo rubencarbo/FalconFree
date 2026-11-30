@@ -22,6 +22,8 @@ export class CameraRig {
   close = false;
   /** Carrera a ras de suelo: cámara baja y pegada, mirando lejos */
   hover = false;
+  /** Carrera a ras de suelo: dirección de la cámara (la de la pista, no la del morro) */
+  hoverDir: THREE.Vector3 | null = null;
 
   constructor(public camera: THREE.PerspectiveCamera) {}
 
@@ -35,7 +37,7 @@ export class CameraRig {
 
   update(dt: number, f: Flight, speedFactor: number) {
     const cam = this.camera;
-    const fwd = f.forward(new THREE.Vector3());
+    const fwd = this.hover && this.hoverDir ? this.hoverDir.clone() : f.forward(new THREE.Vector3());
     const flat = new THREE.Vector3(-Math.sin(f.yaw), 0, -Math.cos(f.yaw));
     const baseFov = this.mode === 'cockpit' ? 70 : 62;
     const fov = baseFov + speedFactor * 14;

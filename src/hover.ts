@@ -8,16 +8,29 @@ import type { Box, CityGen } from './world/city';
  * con muros, bandas, placas de turbo y rivales. Los aviones flotan pegados a la pista.
  */
 
-/** Ancho de la pista (m) */
-export const TRACK_W = 24;
+/** Medidas de la pista (ajustables para probar): ancho y radio mínimo de las curvas (m) */
+export const TRACK = { w: 36, minRadius: 240 };
 /** Separación entre muestras de la pista (m) */
 const DS = 4;
-/** Velocidad de crucero (m/s, ~720 km/h; con turbo y placas pasa de 1.000 km/h) */
-const VMAX = 200;
-/** Giro máximo de la nave con el stick a tope (rad/s); derrapando, un 50 % más */
-const YAW_RATE = 1.55;
-/** Radio mínimo de las curvas de la pista (m) */
-const MIN_RADIUS = 185;
+/**
+ * Velocidad real de crucero (m/s). Como en F-Zero o WipEout, el marcador enseña una cifra mayor
+ * (SPEED_SHOW): la sensación de velocidad la dan la cámara y el decorado, y la nave sigue siendo
+ * controlable a lo ancho de la pista.
+ */
+export const VMAX = 125;
+/** Multiplicador de la velocidad que se muestra (125 m/s → 720 km/h) */
+export const SPEED_SHOW = 1.6;
+/** Ajustes de manejo (afinados con simulaciones de carreras; se pueden cambiar en caliente para probar) */
+export const HANDLING = {
+  /** giro máximo de la nave con la dirección a tope (rad/s); derrapando, un 45 % más */
+  yaw: 0.9,
+  /** dirección progresiva: cuánto sube por segundo al mantener y cuánto baja al soltar */
+  steerUp: 2.2,
+  steerDown: 12,
+};
+export const YAW_RATE = HANDLING.yaw;
+/** Ritmo de los rivales: nivel base, diferencia entre el peor y el mejor, y cuánto esperan al jugador */
+export const RIVAL = { skill0: 0.84, skillSpan: 0.09, rubberDist: 3000, rubberMin: 0.87 };
 /** Altura a la que flota la nave sobre la pista (m) */
 const HOVER = 1.25;
 /** Tamaño de las naves respecto a los aviones normales */
@@ -54,6 +67,8 @@ export interface Racer {
   psi: number;
   /** velocidad de giro actual (rad/s) */
   yawV: number;
+  /** tras tocar el muro, unos instantes con menos giro (evita cruzar al otro lado) */
+  wallGrace: number;
   /** energía del turbo (0..1) */
   energy: number;
   /** carga del turbo de derrape (0..1) y si estaba derrapando */
@@ -118,7 +133,7 @@ export function buildTrack(gen: CityGen, seed: number): HoverTrack {
       const d = Math.abs(Math.atan2(Math.sin(h2 - h1), Math.cos(h2 - h1)));
       kMax = Math.max(kMax, d / (a.distanceTo(b) + b.distanceTo(c)) * 2);
     }
-    if (kMax < 1 / MIN_RADIUS) break;
+    if (kMax < 1 / TRACK.minRadius) break;
     loop = loop.map((_, i) => {
       const q = new THREE.Vector3();
       for (let d = -8; d <= 8; d++) q.add(loop[(i + d + m) % m]);
@@ -201,7 +216,7 @@ export function buildTrack(gen: CityGen, seed: number): HoverTrack {
   for (let i = 60; i < n - 30; i += 70 + Math.floor(rand() * 40)) {
     let straight = true;
     for (let d = -10; d <= 25; d++) if (Math.abs(k[(i + d) % n]) > 0.0035) straight = false;
-    if (straight) pads.push({ s: i * DS, u: [-TRACK_W / 4, 0, TRACK_W / 4][Math.floor(rand() * 3)] });
+    if (straight) pads.push({ s: i * DS, u: [-TRACK.w / 4, 0, TRACK.w / 4][Math.floor(rand() * 3)] });
   }
   return { length: n * DS, n, pos, tan, right, up, k, pads };
 }
@@ -238,7 +253,7 @@ export function makeCarver(t: HoverTrack): (b: Box) => boolean {
     if (!l) grid.set(k, (l = []));
     l.push(i);
   }
-  const R = TRACK_W / 2 + 6;
+  const R = TRACK.w / 2 + 6;
   return (b: Box) => {
     for (let cx = Math.floor((b.x0 - R) / cell); cx <= Math.floor((b.x1 + R) / cell); cx++)
       for (let cz = Math.floor((b.z0 - R) / cell); cz <= Math.floor((b.z1 + R) / cell); cz++) {
@@ -289,6 +304,26 @@ function roadTexture() {
   return t;
 }
 
+/** Panel de aviso de curva: chevrones negros sobre amarillo, apuntando a la derecha */
+function curveSignTexture() {
+  const W = 64;
+  const H = 32;
+  const d = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const v = Math.abs(y / H - 0.5) * 2;
+      const c = (x / W - v * 0.18) * 3;
+      const on = c - Math.floor(c) < 0.42;
+      const border = y < 2 || y >= H - 2;
+      d.set(border ? [20, 20, 24, 255] : on ? [24, 24, 28, 255] : [255, 210, 40, 255], (y * W + x) * 4);
+    }
+  const t = new THREE.DataTexture(d, W, H, THREE.RGBAFormat);
+  t.magFilter = THREE.NearestFilter;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+
 function chevronTexture() {
   const S = 32;
   const d = new Uint8Array(S * S * 4);
@@ -310,7 +345,7 @@ function chevronTexture() {
 function trackMesh(t: HoverTrack, gen: CityGen) {
   const group = new THREE.Group();
   const n = t.n;
-  const hw = TRACK_W / 2;
+  const hw = TRACK.w / 2;
   const P = (i: number) => new THREE.Vector3(t.pos[(i % n) * 3], t.pos[(i % n) * 3 + 1], t.pos[(i % n) * 3 + 2]);
   const R = (i: number) => new THREE.Vector3(t.right[(i % n) * 3], t.right[(i % n) * 3 + 1], t.right[(i % n) * 3 + 2]);
   const U = (i: number) => new THREE.Vector3(t.up[(i % n) * 3], t.up[(i % n) * 3 + 1], t.up[(i % n) * 3 + 2]);
@@ -398,6 +433,46 @@ function trackMesh(t: HoverTrack, gen: CityGen) {
     im.instanceMatrix.needsUpdate = true;
     group.add(im);
   }
+  // Avisos de curva: paneles con chevrones en el muro exterior antes de cada curva (como en F-Zero)
+  {
+    const signMat = new THREE.MeshBasicMaterial({ map: curveSignTexture(), side: THREE.DoubleSide });
+    const sp: number[] = [];
+    const suv: number[] = [];
+    const tmpS = { p: new THREE.Vector3(), t: new THREE.Vector3(), r: new THREE.Vector3(), u: new THREE.Vector3() };
+    let inCurve = false;
+    for (let i = 0; i < n; i++) {
+      const kk = t.k[i];
+      const curve = Math.abs(kk) > 1 / 520;
+      if (curve && !inCurve) {
+        // La curva empieza aquí: tres paneles antes, en el lado de fuera
+        const side = kk > 0 ? 1 : -1;
+        for (const back of [140, 95, 50]) {
+          const s0 = i * DS - back;
+          const quad: THREE.Vector3[] = [];
+          for (const [ds, h] of [
+            [0, 2.2],
+            [16, 2.2],
+            [16, 9.4],
+            [0, 9.4],
+          ]) {
+            frameAt(t, s0 + ds, tmpS);
+            quad.push(tmpS.p.clone().addScaledVector(tmpS.r, side * (hw + 0.3)).addScaledVector(tmpS.u, h));
+          }
+          for (const q of [quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]]) sp.push(q.x, q.y, q.z);
+          // Las flechas apuntan en el sentido de la marcha: en el muro exterior, hacia donde gira la pista
+          const U = (a: number) => 1 - a;
+          suv.push(U(0), 0, U(1), 0, U(1), 1, U(0), 0, U(1), 1, U(0), 1);
+        }
+      }
+      inCurve = curve;
+    }
+    if (sp.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(suv, 2));
+      group.add(new THREE.Mesh(g, signMat));
+    }
+  }
   // Placas de turbo
   const chev = new THREE.MeshBasicMaterial({ map: chevronTexture(), color: new THREE.Color(1.6, 1.3, 1.1), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const tmp = { p: new THREE.Vector3(), t: new THREE.Vector3(), r: new THREE.Vector3(), u: new THREE.Vector3() };
@@ -436,10 +511,10 @@ function trackMesh(t: HoverTrack, gen: CityGen) {
   const ct = new THREE.DataTexture(cd, cs, 2, THREE.RGBAFormat);
   ct.magFilter = THREE.NearestFilter;
   ct.needsUpdate = true;
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(TRACK_W + 5, 2.4, 1.2), new THREE.MeshBasicMaterial({ map: ct }));
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(TRACK.w + 5, 2.4, 1.2), new THREE.MeshBasicMaterial({ map: ct }));
   beam.position.set(0, 10.5, 0);
   gantry.add(beam);
-  const line = new THREE.Mesh(new THREE.PlaneGeometry(TRACK_W, 3), new THREE.MeshBasicMaterial({ map: ct, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  const line = new THREE.Mesh(new THREE.PlaneGeometry(TRACK.w, 3), new THREE.MeshBasicMaterial({ map: ct, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   line.rotation.x = -Math.PI / 2;
   line.position.y = 0.05;
   gantry.add(line);
@@ -603,7 +678,7 @@ export class HoverRace {
         color: player ? '#4fc3ff' : `#${spec.color.toString(16).padStart(6, '0')}`,
         player,
         s: -12 - row * 14,
-        u: (i % 2 ? 1 : -1) * TRACK_W * 0.2,
+        u: (i % 2 ? 1 : -1) * TRACK.w * 0.2,
         v: 0,
         vu: 0,
         lap: 0,
@@ -611,6 +686,7 @@ export class HoverRace {
         padBoost: 0,
         psi: 0,
         yawV: 0,
+        wallGrace: 0,
         energy: 1,
         drift: 0,
         drifting: false,
@@ -618,8 +694,8 @@ export class HoverRace {
         startDone: false,
         preHold: 0,
         steer: 0,
-        skill: 0.88 + (i / total) * 0.08 + Math.random() * 0.02,
-        lane: (Math.random() - 0.5) * TRACK_W * 0.35,
+        skill: RIVAL.skill0 + (i / total) * RIVAL.skillSpan + Math.random() * 0.02,
+        lane: (Math.random() - 0.5) * TRACK.w * 0.35,
         wallT: 0,
       };
       if (!player) {
@@ -645,8 +721,8 @@ export class HoverRace {
     f.pitch = Math.asin(THREE.MathUtils.clamp(fr.t.y, -1, 1));
     // Peralte de la pista + inclinación al girar
     const bank = Math.asin(THREE.MathUtils.clamp(fr.r.y, -1, 1));
-    f.roll = -bank - r.steer * 0.55;
-    f.speed = r.v + r.padBoost;
+    f.roll = -bank - r.steer * 0.35;
+    f.speed = (r.v + r.padBoost) * SPEED_SHOW;
   }
 
   /**
@@ -660,7 +736,7 @@ export class HoverRace {
     if (this.started) this.time += dt;
     const me = this.me;
     const L = this.track.length;
-    const lim = TRACK_W / 2 - SHIP_R - 0.6;
+    const lim = TRACK.w / 2 - SHIP_R - 0.6;
     for (const r of this.racers) {
       const k = curvAt(this.track, r.s);
       let steer = 0;
@@ -668,9 +744,9 @@ export class HoverRace {
       let brake = false;
       let target = VMAX;
       if (r.player) {
-        // Stick progresivo: fino en los toques pequeños, todo el giro a fondo
+        // Stick con zona muerta y curva progresiva (fino en los toques pequeños)
         const sx = THREE.MathUtils.clamp(input.x, -1, 1);
-        steer = Math.sign(sx) * Math.abs(sx) ** 1.5;
+        steer = Math.abs(sx) < 0.08 ? 0 : Math.sign(sx) * ((Math.abs(sx) - 0.08) / 0.92) ** 1.4;
         boost = !!input.boost && r.energy > 0.02;
         brake = !!input.brake;
         // Antes de la salida, mantener el turbo no gasta energía (se prepara la salida perfecta)
@@ -679,7 +755,7 @@ export class HoverRace {
         // Trazada: por dentro de las curvas que vienen, cada rival en su carril, y adelantando por el hueco libre
         let kAhead = 0;
         for (let d = 30; d <= 150; d += 30) kAhead += curvAt(this.track, r.s + d) / 5;
-        let want = THREE.MathUtils.clamp(-kAhead * 2600, -1, 1) * TRACK_W * 0.3 + r.lane * (1 - Math.min(1, Math.abs(kAhead) * 300));
+        let want = THREE.MathUtils.clamp(-kAhead * 2600, -1, 1) * TRACK.w * 0.3 + r.lane * (1 - Math.min(1, Math.abs(kAhead) * 300));
         for (const o of this.racers) {
           if (o === r) continue;
           let ds = o.s - r.s;
@@ -698,12 +774,12 @@ export class HoverRace {
         want = THREE.MathUtils.clamp(want, -lim, lim);
         // Control como el del jugador: rumbo hacia su carril y giro para seguir la curva
         const vtA = r.v + r.padBoost;
-        const psiWant = THREE.MathUtils.clamp((want - r.u) * 0.01, -0.18, 0.18);
+        const psiWant = THREE.MathUtils.clamp((want - r.u) * 0.014, -0.2, 0.2);
         const yawNeed = -vtA * k + (psiWant - r.psi) * 2.6;
-        steer = THREE.MathUtils.clamp(yawNeed / YAW_RATE, -1, 1);
+        steer = THREE.MathUtils.clamp(yawNeed / HANDLING.yaw, -1, 1);
         // Gomas: los que van por delante del jugador aflojan algo y los de detrás aprietan
         const ahead = r.lap * L + r.s - (me.lap * L + me.s);
-        const rubber = THREE.MathUtils.clamp(1 - ahead / 4000, 0.88, 1.02);
+        const rubber = THREE.MathUtils.clamp(1 - ahead / RIVAL.rubberDist, RIVAL.rubberMin, 1.02);
         target = VMAX * r.skill * rubber;
         // Turbo en las rectas largas cuando tienen energía; los mejores derrapan en las curvas cerradas
         boost = r.energy > 0.5 && Math.abs(kAhead) < 0.0015 && Math.random() < 0.9;
@@ -720,7 +796,7 @@ export class HoverRace {
       } else if (r.drifting && !brake) {
         r.drifting = false;
         if (r.drift > 0.2) {
-          r.padBoost = Math.min(90, r.padBoost + 25 + r.drift * 45);
+          r.padBoost = Math.min(55, r.padBoost + 15 + r.drift * 28);
           if (r.player) ev.push({ type: 'drift', power: r.drift });
         }
         r.drift = 0;
@@ -742,7 +818,7 @@ export class HoverRace {
         const ok = (boost && r.preHold < 0.6) || aiPerfect;
         if (ok || this.time > 0.4 || (boost && r.preHold >= 0.6)) {
           r.startDone = true;
-          if (ok) r.padBoost = 70;
+          if (ok) r.padBoost = 42;
           if (r.player) ev.push({ type: 'start', perfect: ok });
         }
       }
@@ -750,38 +826,47 @@ export class HoverRace {
       if (!this.started) target = 0;
       // Energía del turbo: se gasta al usarlo y se recarga sola y con las placas
       r.energy = THREE.MathUtils.clamp(r.energy + (boost && this.started ? -0.24 : 0.06) * dt, 0, 1);
-      r.steer += (steer - r.steer) * Math.min(1, dt * 10);
+      // Dirección progresiva: mantener gira cada vez más; soltar (o cambiar de lado) para al instante
+      if (r.player) {
+        if (steer === 0 || Math.sign(steer) !== Math.sign(r.steer)) r.steer = Math.sign(r.steer) * Math.max(0, Math.abs(r.steer) - HANDLING.steerDown * dt);
+        if (steer !== 0 && (r.steer === 0 || Math.sign(steer) === Math.sign(r.steer))) {
+          const t = Math.abs(steer);
+          const cur = Math.abs(r.steer);
+          r.steer = Math.sign(steer) * (cur < t ? Math.min(t, cur + HANDLING.steerUp * dt) : Math.max(t, cur - HANDLING.steerDown * dt));
+        }
+      } else r.steer += (steer - r.steer) * Math.min(1, dt * 10);
       // Velocidad
-      const acc = r.v < target ? (r.v < 80 ? 85 : 42) : 55;
+      const acc = r.v < target ? (r.v < 50 ? 55 : 26) : 35;
       r.v += Math.sign(target - r.v) * Math.min(Math.abs(target - r.v), acc * dt);
-      r.padBoost = Math.max(0, r.padBoost - dt * 16);
+      r.padBoost = Math.max(0, r.padBoost - dt * 10);
       // Rumbo: la nave sigue recta (respecto al mundo) hasta que se gira; si la pista curva, el ángulo
-      // respecto a la pista cambia solo y la nave se va hacia fuera. Sin ayudas automáticas.
+      // respecto a la pista cambia y la nave se va hacia fuera. Sin ayudas automáticas.
       const vt = r.v + r.padBoost;
-      const yawCmd = r.steer * YAW_RATE * (brake ? 1.5 : 1);
-      r.yawV += (yawCmd - r.yawV) * Math.min(1, dt * 9);
-      r.psi = THREE.MathUtils.clamp(r.psi + (r.yawV + vt * k) * dt, -1.1, 1.1);
+      r.wallGrace = Math.max(0, r.wallGrace - dt);
+      r.yawV = r.steer * HANDLING.yaw * (brake ? 1.45 : 1) * (r.wallGrace > 0 ? 0.45 : 1);
+      r.psi = THREE.MathUtils.clamp(r.psi + (r.yawV + vt * k) * dt, -0.9, 0.9);
       r.vu = vt * Math.sin(r.psi);
       r.u += r.vu * dt;
       // Ir de lado roba un poco de velocidad
-      r.v -= r.v * Math.abs(Math.sin(r.psi)) * 0.12 * dt;
-      // Muros: rebote suave que endereza la nave
+      r.v -= r.v * Math.abs(Math.sin(r.psi)) * 0.1 * dt;
+      // Muros: la nave se endereza paralela al muro y resbala, sin rebotar hacia el otro lado
       r.wallT = Math.max(0, r.wallT - dt);
       // Arrastrarse pegado al muro frena un poco mientras dura (no compensa usarlo de raíl)
-      if (Math.abs(r.u) >= lim - 0.05) r.v -= r.v * 0.09 * dt;
+      if (Math.abs(r.u) >= lim - 0.05) r.v -= r.v * 0.05 * dt;
       if (Math.abs(r.u) > lim) {
         const into = Math.sign(r.vu) === Math.sign(r.u);
         r.u = Math.sign(r.u) * lim;
         if (into) {
-          // Roce casi sin castigo: rebota y apenas frena
-          const hit = Math.abs(r.vu) / Math.max(30, vt);
-          // Solo un golpe muy de frente quita algo (como mucho un 1 %); rozar sale gratis
+          const hit = Math.abs(Math.sin(r.psi));
+          // Como mucho un 1 % menos de velocidad, y solo si el golpe es muy de frente
           r.v *= 1 - Math.min(0.01, Math.max(0, hit - 0.12) * 0.06);
-          // Se pone paralela al muro y resbala por él (sin rebotes que descoloquen)
-          r.psi = -Math.sign(r.u) * 0.03;
-          r.yawV *= 0.5;
+          r.psi = -Math.sign(r.u) * 0.012;
           r.vu = 0;
-          if (r.wallT <= 0 && hit > 0.12) {
+          // El giro se reinicia: hay que volver a pulsar para separarse (y gira menos unos instantes)
+          r.steer = 0;
+          r.yawV = 0;
+          r.wallGrace = 0.3;
+          if (r.wallT <= 0 && hit > 0.08) {
             r.wallT = 0.35;
             if (r.player) ev.push({ type: 'wall' });
           }
@@ -792,7 +877,7 @@ export class HoverRace {
       r.s += vt * Math.cos(r.psi) * dt;
       for (const pad of this.track.pads) {
         if (prevS < pad.s && r.s >= pad.s && Math.abs(r.u - pad.u) < 3.6) {
-          r.padBoost = Math.min(70, r.padBoost + 34);
+          r.padBoost = Math.min(45, r.padBoost + 22);
           r.energy = Math.min(1, r.energy + 0.25);
           if (r.player) ev.push({ type: 'pad' });
         }
@@ -836,6 +921,15 @@ export class HoverRace {
       }
     }
     return ev;
+  }
+
+  /** Dirección de la cámara: detrás del morro como en F-Zero (se ve el rumbo), algo suavizada hacia la pista */
+  camDir(out: THREE.Vector3) {
+    const r = this.me;
+    const fr = frameAt(this.track, r.s + 6, this.tmp);
+    const yaw = Math.atan2(-fr.t.x, -fr.t.z) - r.psi * 0.8;
+    const pitch = Math.asin(THREE.MathUtils.clamp(fr.t.y, -1, 1));
+    return out.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
   }
 
   /** Clasificación actual */

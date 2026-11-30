@@ -667,6 +667,9 @@ class Game {
       this.chunks.reset();
       this.jet.group.scale.setScalar(1);
       this.rig.hover = false;
+      this.rig.hoverDir = null;
+      if (this.tiltBackup !== null) this.rig.tilt = this.tiltBackup;
+      this.tiltBackup = null;
       document.getElementById('hover-board')?.remove();
       document.getElementById('speedlines')?.remove();
       $('hud').classList.remove('hovermode');
@@ -825,6 +828,10 @@ class Game {
     this.jet.group.scale.setScalar(SHIP_SCALE);
     this.rig.hover = true;
     this.rig.mode = 'chase';
+    this.rig.hoverDir = new THREE.Vector3();
+    // Inclinación de cámara contenida: se lee mejor el ángulo de la nave respecto a la pista
+    this.tiltBackup = this.rig.tilt;
+    this.rig.tilt = Math.min(this.rig.tilt, 0.3);
     $('hud').classList.add('hovermode');
     // La clase va en <body>: en el móvil los botones táctiles no están dentro del marcador
     document.body.classList.add('hovermode');
@@ -847,6 +854,7 @@ class Game {
   }
 
   private keysHintBackup = '';
+  private tiltBackup: number | null = null;
   private brakeLabelBackup = '';
   /** puesto anterior del jugador (para avisar al adelantar) */
   private hoverPos = 0;
@@ -873,6 +881,7 @@ class Game {
     f.frozen = true;
     f.thrust = input.boost ? 1 : input.brake ? 0.2 : 0.6;
     const evs: HoverEvent[] = hv.update(this.paused ? 0 : dt, input, f, left <= 0);
+    if (this.rig.hoverDir) hv.camDir(this.rig.hoverDir);
     for (const e of evs) {
       if (e.type === 'wall') {
         this.rig.addShake(0.5);
