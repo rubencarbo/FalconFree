@@ -7159,6 +7159,8 @@ class Game {
       container.append(b);
       this.stageListEls.push(b);
     }
+    // El escenario actual sale marcado desde el principio (se carga antes de crear la lista)
+    this.refreshStageLists();
   }
 
   private refreshStageLists() {
