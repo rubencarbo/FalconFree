@@ -4877,3 +4877,29 @@ html.standalone .install {
 #hud.hovermode #hover-board {
   top: 44px;
 }
+
+#hover-board .hb-energy {
+  position: relative;
+  width: 150px;
+  height: 10px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+
+#hover-board .hb-energy i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #ff8a30, #ffd23a);
+}
+
+#hover-board .hb-energy span {
+  position: absolute;
+  inset: 0;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-align: center;
+  line-height: 10px;
+  color: #fff;
+}

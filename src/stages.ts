@@ -5,6 +5,45 @@ export type Biome = 'city' | 'jungle' | 'war' | 'canyon' | 'ice' | 'cyber' | 're
 
 type WeatherOption = ['clear' | 'rain' | 'fog' | 'storm' | 'snow', number];
 
+/** Ciudad del mundo abierto (salida, destino o lugar destacado) */
+export interface WorldCity {
+  name: string;
+  lat: number;
+  lon: number;
+  /** continente para agrupar en el planificador */
+  area?: 'Europa' | 'América';
+}
+
+/** Ciudades famosas para planificar vuelos en el mundo abierto */
+export const WORLD_CITIES: WorldCity[] = [
+  { name: 'Barcelona', lat: 41.3874, lon: 2.1686, area: 'Europa' },
+  { name: 'Madrid', lat: 40.4168, lon: -3.7038, area: 'Europa' },
+  { name: 'París', lat: 48.8584, lon: 2.2945, area: 'Europa' },
+  { name: 'Londres', lat: 51.5007, lon: -0.1246, area: 'Europa' },
+  { name: 'Roma', lat: 41.8902, lon: 12.4922, area: 'Europa' },
+  { name: 'Berlín', lat: 52.5163, lon: 13.3777, area: 'Europa' },
+  { name: 'Ámsterdam', lat: 52.3731, lon: 4.8926, area: 'Europa' },
+  { name: 'Bruselas', lat: 50.8467, lon: 4.3525, area: 'Europa' },
+  { name: 'Lisboa', lat: 38.7071, lon: -9.1355, area: 'Europa' },
+  { name: 'Viena', lat: 48.2082, lon: 16.3738, area: 'Europa' },
+  { name: 'Praga', lat: 50.0875, lon: 14.4213, area: 'Europa' },
+  { name: 'Atenas', lat: 37.9715, lon: 23.7257, area: 'Europa' },
+  { name: 'Venecia', lat: 45.434, lon: 12.3388, area: 'Europa' },
+  { name: 'Zúrich', lat: 47.3769, lon: 8.5417, area: 'Europa' },
+  { name: 'Estocolmo', lat: 59.3251, lon: 18.0711, area: 'Europa' },
+  { name: 'Helsinki', lat: 60.1699, lon: 24.9384, area: 'Europa' },
+  { name: 'Nueva York', lat: 40.7484, lon: -73.9857, area: 'América' },
+  { name: 'San Francisco', lat: 37.8199, lon: -122.4783, area: 'América' },
+  { name: 'Los Ángeles', lat: 34.0522, lon: -118.2437, area: 'América' },
+  { name: 'Las Vegas', lat: 36.1147, lon: -115.1728, area: 'América' },
+  { name: 'Chicago', lat: 41.8781, lon: -87.6298, area: 'América' },
+  { name: 'Toronto', lat: 43.6426, lon: -79.3871, area: 'América' },
+  { name: 'Miami', lat: 25.7617, lon: -80.1918, area: 'América' },
+  { name: 'Ciudad de México', lat: 19.4326, lon: -99.1332, area: 'América' },
+  { name: 'Río de Janeiro', lat: -22.9711, lon: -43.1822, area: 'América' },
+  { name: 'Buenos Aires', lat: -34.6037, lon: -58.3816, area: 'América' },
+];
+
 export interface Stage {
   id: StageId;
   name: string;
@@ -29,7 +68,7 @@ export interface Stage {
   /** Mundo real: id del mapa (public/real/<id>.dat) */
   real?: string;
   /** Mundo abierto: punto de salida, destino y origen de coordenadas (los datos se cargan mientras se vuela) */
-  open?: { from: { name: string; lat: number; lon: number }; to: { name: string; lat: number; lon: number } };
+  open?: { from: WorldCity; to: WorldCity | null };
   /** Mundo real: lugares destacados (posición en el mundo del juego, se rellenan al cargar) */
   sights?: { name: string; lat: number; lon: number }[];
   sky: { top: string; horizon: string; fog: string };
@@ -410,12 +449,12 @@ export const STAGES: Stage[] = [
   },
   {
     id: 'europa',
-    name: 'Mundo abierto: Europa',
+    name: 'Mundo abierto',
     tag: 'Beta',
-    description: 'Despega en Barcelona y vuela hasta París sobre el mundo real: el terreno, las ciudades y los edificios se cargan mientras vuelas. Sube alto y pulsa Crucero (K) para viajar rápido.',
+    description: 'Vuela sobre el mundo real: elige salida y destino (o sal al azar desde una gran ciudad y vuela sin rumbo). El terreno, las ciudades y los edificios se cargan mientras vuelas. Sube alto y pulsa Crucero (K) para viajar rápido.',
     seed: 4242,
     biome: 'real',
-    open: { from: { name: 'Barcelona', lat: 41.3874, lon: 2.1686 }, to: { name: 'París', lat: 48.8584, lon: 2.2945 } },
+    open: { from: { name: 'Barcelona', lat: 41.3874, lon: 2.1686 }, to: null },
     waterLevel: 0.5,
     waterScale: 1400,
     parkChance: 0,
@@ -438,19 +477,7 @@ export const STAGES: Stage[] = [
       tree: ['#3a7a2a', '#2e6a24'],
       cloud: '#ffffff',
     },
-    sights: [
-      { name: 'Sagrada Família', lat: 41.4036, lon: 2.1744 },
-      { name: 'Montseny', lat: 41.7744, lon: 2.3994 },
-      { name: 'Pirineos · Puigmal', lat: 42.3833, lon: 2.1167 },
-      { name: 'Carcasona', lat: 43.2065, lon: 2.3637 },
-      { name: 'Castres', lat: 43.6058, lon: 2.2403 },
-      { name: 'Rodez', lat: 44.3506, lon: 2.575 },
-      { name: 'Aurillac', lat: 44.9264, lon: 2.4397 },
-      { name: 'Montluçon', lat: 46.3401, lon: 2.6034 },
-      { name: 'Bourges', lat: 47.0810, lon: 2.3988 },
-      { name: 'Orleans', lat: 47.9029, lon: 1.9093 },
-      { name: 'Torre Eiffel', lat: 48.8584, lon: 2.2945 },
-    ],
+    sights: WORLD_CITIES,
   },
 ];
 

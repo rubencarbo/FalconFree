@@ -5,7 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { STAGES, getStage, type Stage, type StageId } from './stages';
+import { STAGES, WORLD_CITIES, getStage, type Stage, type StageId } from './stages';
 import { CityGen, type Box } from './world/city';
 import { ChunkManager } from './world/chunks';
 import { Flight, JetModel, CRUISE_KMH, BOOST_KMH, BRAKE_KMH, KMH, type FlightInput } from './jet';
@@ -21,7 +21,8 @@ import { Input } from './input';
 import { Hud, type HealthBar } from './hud';
 import { loadRealMap } from './world/real';
 import { StreamWorld } from './world/stream';
-import { HoverRace, type HoverEvent } from './hover';
+import { greatCircle } from './world/geo';
+import { HoverRace, SHIP_SCALE, type HoverEvent } from './hover';
 import { GameAudio } from './audio';
 import { firebase, countryName, playerCountry } from './firebase';
 import { Room, NetError, type PauseState, formatCode, normalizeCode, MAX_PLAYERS, PLAYER_COLORS, type NetEvent, type PublicRoom, type RoomMeta, type RoomMode, type VoiceChunk } from './net';
@@ -517,6 +518,8 @@ class Game {
     this.chunks.setPuffyClouds(this.arcade);
     if (stage.real && !this.gen.real) this.fetchRealMap(stage);
     if (stage.open) {
+      // Sin plan: salida desde una gran ciudad al azar y vuelo sin destino
+      if (!this.openPlanned) stage.open = { from: WORLD_CITIES[Math.floor(Math.random() * WORLD_CITIES.length)], to: null };
       // Mundo abierto: los datos llegan por teselas mientras se vuela
       const sw = new StreamWorld(this.scene, stage.open.from.lat, stage.open.from.lon);
       this.stream = sw;
@@ -524,6 +527,12 @@ class Game {
       sw.onRegion = (x0, z0, x1, z1) => {
         this.gen.forgetBlocks(x0, z0, x1, z1);
         this.chunks.dropArea(x0, z0, x1, z1);
+        // Si el relieve real llega por encima del avión (montañas), subirlo
+        const f = this.flight;
+        if (f.pos.x >= x0 && f.pos.x < x1 && f.pos.z >= z0 && f.pos.z < z1) {
+          const floor = this.gen.heightAt(f.pos.x, f.pos.z) + 60;
+          if (f.pos.y < floor) f.pos.y = floor;
+        }
       };
       sw.update(0, 0, performance.now());
       if (import.meta.env.VITE_ARTIFACT === '1') this.hud.toast('El mundo abierto descarga mapas de internet: pruébalo en la versión de Firebase', 6000);
@@ -613,6 +622,7 @@ class Game {
   private disposeWorld() {
     this.stream?.dispose();
     this.stream = null;
+    this.openWaitSpawn = false;
     document.getElementById('open-status')?.remove();
     document.getElementById('place-label')?.remove();
     document.getElementById('place-banner')?.remove();
@@ -722,7 +732,7 @@ class Game {
   /** Rumbo al aparecer: al azar, o hacia el destino en el mundo abierto */
   private spawnYaw() {
     const o = this.stage?.open;
-    if (!o || !this.stream) return Math.random() * Math.PI * 2;
+    if (!o?.to || !this.stream) return Math.random() * Math.PI * 2;
     const [x, z] = this.stream.toWorld(o.to.lat, o.to.lon);
     return Math.atan2(-x, -z);
   }
@@ -809,7 +819,7 @@ class Game {
     this.gen.carve = hv.carve;
     this.gen.clearBlocks();
     this.chunks.reset();
-    this.jet.group.scale.setScalar(0.5);
+    this.jet.group.scale.setScalar(SHIP_SCALE);
     this.rig.hover = true;
     this.rig.mode = 'chase';
     $('hud').classList.add('hovermode');
@@ -883,7 +893,7 @@ class Game {
     const pos = st.indexOf(me) + 1;
     const lap = Math.min(hv.laps, me.lap + 1);
     const rows = st.map((r, i) => `<li class="${r.player ? 'me' : ''}"><i style="background:${r.color}"></i><span>${i + 1}</span>${r.name}${r.finished !== null ? ` <em>${formatTime(r.finished)}</em>` : ''}</li>`).join('');
-    el.innerHTML = `<div class="hb-pos"><b>${pos}</b><sup>º</sup><small>/${st.length}</small></div><div class="hb-lap">Vuelta ${lap}/${hv.laps} · ${formatTime(me.finished ?? hv.time)}</div><ol>${rows}</ol>`;
+    el.innerHTML = `<div class="hb-pos"><b>${pos}</b><sup>º</sup><small>/${st.length}</small></div><div class="hb-lap">Vuelta ${lap}/${hv.laps} · ${formatTime(me.finished ?? hv.time)}</div><div class="hb-energy"><i style="width:${Math.round(me.energy * 100)}%"></i><span>TURBO</span></div><ol>${rows}</ol>`;
   }
 
   /** Vuelo libre en solitario */
@@ -892,6 +902,12 @@ class Game {
     this.mode = 'free';
     this.resetSession();
     this.spawnAt(new THREE.Vector3(0, this.safeAltitude(0, 0), 0), this.spawnYaw());
+    // Mundo abierto: esperar al relieve de la zona antes de soltar el avión (ciudades en altura)
+    if (this.stream) {
+      this.openWaitSpawn = true;
+      this.flight.frozen = true;
+      this.hud.toast('Cargando el terreno…', 1500);
+    }
     this.rings.respawnAll(this.chunks.loaded());
     this.powerups.setEnabled(true, this.chunks.loaded());
     this.drones.setActive(true);
@@ -3027,6 +3043,63 @@ class Game {
     this.chunks.setRadius(r);
   }
 
+  /** Planificador del mundo abierto: salida y destino (o al azar, sin destino) */
+  private openPlanner(stage: Stage, then: () => void) {
+    document.getElementById('open-planner')?.remove();
+    const ov = document.createElement('div');
+    ov.id = 'open-planner';
+    ov.className = 'overlay';
+    const opts = (withNone: string) =>
+      `<option value="">${withNone}</option>` +
+      (['Europa', 'América'] as const)
+        .map((a) => `<optgroup label="${a}">${WORLD_CITIES.filter((c) => c.area === a).map((c) => `<option value="${c.name}">${c.name}</option>`).join('')}</optgroup>`)
+        .join('');
+    ov.innerHTML = `<div class="panel">
+      <div class="menu-head"><h2>Planifica tu vuelo</h2><button class="icon-close" data-x aria-label="Cerrar">✕</button></div>
+      <p class="muted left">Elige desde dónde despegas y, si quieres, a dónde vas. Sin elegir nada sales desde una gran ciudad al azar y vuelas sin destino.</p>
+      <label class="field"><span>Salida</span><select id="op-from">${opts('🎲 Al azar')}</select></label>
+      <label class="field"><span>Destino</span><select id="op-to">${opts('Sin destino (vuelo libre)')}</select></label>
+      <p id="op-info" class="muted left"></p>
+      <button id="op-go" class="primary">Despegar</button>
+    </div>`;
+    document.body.append(ov);
+    const from = ov.querySelector<HTMLSelectElement>('#op-from')!;
+    const to = ov.querySelector<HTMLSelectElement>('#op-to')!;
+    const info = ov.querySelector<HTMLElement>('#op-info')!;
+    const find = (n: string) => WORLD_CITIES.find((c) => c.name === n) ?? null;
+    if (stage.open?.to) {
+      from.value = stage.open.from.name;
+      to.value = stage.open.to.name;
+    }
+    const refresh = () => {
+      const a = find(from.value);
+      const b = find(to.value);
+      if (a && b && a !== b) {
+        const km = greatCircle(a.lat, a.lon, b.lat, b.lon) / 1000;
+        info.textContent = `${a.name} → ${b.name}: ${Math.round(km).toLocaleString('es-ES')} km · en crucero, unos ${Math.max(1, Math.round(km / (km > 1500 ? 17000 : 7800) * 60))} min`;
+      } else info.textContent = b ? `Destino: ${b.name}` : 'Vuelo libre, sin destino.';
+    };
+    from.addEventListener('change', refresh);
+    to.addEventListener('change', refresh);
+    refresh();
+    ov.querySelector('[data-x]')!.addEventListener('click', () => ov.remove());
+    ov.querySelector('#op-go')!.addEventListener('click', () => {
+      let a = find(from.value);
+      const b = find(to.value);
+      if (!a) {
+        const pool = WORLD_CITIES.filter((c) => c !== b);
+        a = pool[Math.floor(Math.random() * pool.length)];
+      }
+      stage.open = { from: a, to: b && b !== a ? b : null };
+      this.openPlanned = true;
+      ov.remove();
+      // Siempre se rehace el mundo: el origen de coordenadas es la ciudad de salida
+      this.loadStage(stage);
+      then();
+      this.hud.toast(stage.open.to ? `${a.name} → ${stage.open.to.name}` : `Despegue en ${a.name} · vuelo libre`, 2500);
+    });
+  }
+
   /** Rótulo de ciudad y barrio que se sobrevuela (y cartel grande al entrar en otra ciudad) */
   private placeT = 0;
   private placeCity = '';
@@ -3093,7 +3166,8 @@ class Game {
         this.hud.toast(agl < 800 ? 'Crucero desactivado: poca altura' : '⚠ Montaña delante: crucero desactivado', 2000);
       }
     }
-    const target = this.cruiseOn ? 12 : 1;
+    // Más alto, más rápido: ×12 a baja cota y hasta ×30 por encima de 4.000 m sobre el suelo (viajes largos)
+    const target = this.cruiseOn ? 12 + THREE.MathUtils.clamp((agl - 1500) / 2500, 0, 1) * 18 : 1;
     this.cruise += (target - this.cruise) * Math.min(1, dt * (this.cruiseOn ? 0.6 : 1.5));
     if (Math.abs(this.cruise - 1) < 0.02) this.cruise = 1;
     if (this.cruise > 1 && !f.frozen) {
@@ -3131,6 +3205,10 @@ class Game {
   cruise = 1;
   cruiseOn = false;
   private cruiseWarnT = 0;
+  /** el jugador ha elegido salida/destino del mundo abierto */
+  private openPlanned = false;
+  /** mundo abierto: avión retenido hasta que llega el relieve de la zona de salida */
+  private openWaitSpawn = false;
   private openDiagT = 0;
   private openErrShown = 0;
   private sightT = 0;
@@ -3175,6 +3253,16 @@ class Game {
   private updatePlaying(dt: number) {
     const f = this.flight;
     this.updateRealBounds(dt);
+    if (this.openWaitSpawn && this.stream) {
+      f.frozen = true;
+      this.invuln = Math.max(this.invuln, 2);
+      if (this.stream.ready(f.pos.x, f.pos.z)) {
+        f.pos.y = this.gen.maxHeightNear(f.pos.x, f.pos.z, 300) + 350;
+        f.frozen = false;
+        this.openWaitSpawn = false;
+        this.rig.snap();
+      }
+    }
     this.invuln = Math.max(0, this.invuln - dt);
     this.bumpCooldown = Math.max(0, this.bumpCooldown - dt);
     this.shotSoundTimer -= dt;
@@ -4797,7 +4885,7 @@ class Game {
       if (this.screen === 'playing' && this.alive) navTarget = this.rings.nearest(f.pos);
       // Mundo abierto: el destino del viaje manda sobre los aros
       const o = this.stage.open;
-      if (o && this.stream && this.screen === 'playing') {
+      if (o?.to && this.stream && this.screen === 'playing') {
         const [dx, dz] = this.stream.toWorld(o.to.lat, o.to.lon);
         const dest = new THREE.Vector3(dx, f.pos.y, dz);
         const dist = Math.hypot(dx - f.pos.x, dz - f.pos.z);
@@ -5976,11 +6064,19 @@ class Game {
     });
 
     this.buildStageList($('stage-list'), (s) => {
+      if (s.open) {
+        this.openPlanner(s, () => this.refreshStageLists());
+        return;
+      }
       if (s.id !== this.stage.id) this.loadStage(s);
       if (this.pfMode === 'race') this.renderCourses();
     });
     this.buildStageList($('stage-list-2'), (s) => {
       show('stage-picker', false);
+      if (s.open) {
+        this.openPlanner(s, () => this.startFree());
+        return;
+      }
       if (s.id !== this.stage.id) this.loadStage(s);
       this.startFree();
       this.hud.toast(s.name);
