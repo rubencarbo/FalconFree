@@ -26,9 +26,9 @@ const ASSIST = 0.9;
 /** Altura a la que flota la nave sobre la pista (m) */
 const HOVER = 1.25;
 /** Tamaño de las naves respecto a los aviones normales */
-export const SHIP_SCALE = 0.24;
+export const SHIP_SCALE = 0.17;
 /** Radio de choque entre naves (m) */
-const SHIP_R = 1.6;
+const SHIP_R = 1.15;
 
 export interface HoverTrack {
   length: number;
@@ -59,6 +59,15 @@ export interface Racer {
   psi: number;
   /** energía del turbo (0..1) */
   energy: number;
+  /** carga del turbo de derrape (0..1) y si estaba derrapando */
+  drift: number;
+  drifting: boolean;
+  /** tiempo a rebufo de otra nave (s) */
+  draft: number;
+  /** ya ha usado (o perdido) la salida perfecta */
+  startDone: boolean;
+  /** tiempo con el turbo pulsado antes de la salida (s) */
+  preHold: number;
   steer: number;
   skill: number;
   lane: number;
@@ -67,7 +76,13 @@ export interface Racer {
   wallT: number;
 }
 
-export type HoverEvent = { type: 'lap'; lap: number; time: number } | { type: 'finish'; place: number; time: number } | { type: 'wall' } | { type: 'pad' };
+export type HoverEvent =
+  | { type: 'lap'; lap: number; time: number }
+  | { type: 'finish'; place: number; time: number }
+  | { type: 'wall' }
+  | { type: 'pad' }
+  | { type: 'drift'; power: number }
+  | { type: 'start'; perfect: boolean };
 
 const RIVALS: { name: string; color: number; body: number; variant: PlaneVariant }[] = [
   { name: 'Vespa', color: 0xffd040, body: 0x2a2e36, variant: 'falcon' },
@@ -87,7 +102,8 @@ export function buildTrack(gen: CityGen, seed: number): HoverTrack {
   const pts: THREE.Vector3[] = [];
   for (let i = 0; i < N; i++) {
     const a = (i / N) * Math.PI * 2 + (rand() - 0.5) * 0.28;
-    const r = base * (0.62 + rand() * 0.6);
+    // Radios muy variados: rectas largas, curvas abiertas y alguna cerrada para derrapar
+    const r = base * (i % 4 === 2 ? 0.45 + rand() * 0.2 : 0.7 + rand() * 0.6);
     pts.push(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r));
   }
   const curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal');
@@ -576,8 +592,13 @@ export class HoverRace {
         padBoost: 0,
         psi: 0,
         energy: 1,
+        drift: 0,
+        drifting: false,
+        draft: 0,
+        startDone: false,
+        preHold: 0,
         steer: 0,
-        skill: 0.9 + (i / total) * 0.12 + Math.random() * 0.03,
+        skill: 0.9 + (i / total) * 0.09 + Math.random() * 0.02,
         lane: (Math.random() - 0.5) * TRACK_W * 0.35,
         wallT: 0,
       };
@@ -630,6 +651,8 @@ export class HoverRace {
         steer = THREE.MathUtils.clamp(input.x, -1, 1);
         boost = !!input.boost && r.energy > 0.02;
         brake = !!input.brake;
+        // Antes de la salida, mantener el turbo no gasta energía (se prepara la salida perfecta)
+        if (!this.started) boost = !!input.boost;
       } else {
         // Trazada: por dentro de las curvas que vienen, cada rival en su carril, y adelantando por el hueco libre
         let kAhead = 0;
@@ -648,13 +671,49 @@ export class HoverRace {
         steer = THREE.MathUtils.clamp(((want - r.u) * 0.9 - r.vu * 0.25 - aOut * TAU) / VLAT, -1, 1);
         // Gomas: los que van por delante del jugador aflojan algo y los de detrás aprietan
         const ahead = r.lap * L + r.s - (me.lap * L + me.s);
-        const rubber = THREE.MathUtils.clamp(1 - ahead / 5000, 0.9, 1.06);
+        const rubber = THREE.MathUtils.clamp(1 - ahead / 6000, 0.95, 1.05);
         target = VMAX * r.skill * rubber;
-        // Turbo en las rectas largas cuando tienen energía
+        // Turbo en las rectas largas cuando tienen energía; los mejores derrapan en las curvas cerradas
         boost = r.energy > 0.5 && Math.abs(kAhead) < 0.0015 && Math.random() < 0.9;
+        // Solo el rival más fuerte derrapa, y no en todas las curvas
+        brake = r.skill > 0.975 && Math.abs(k) > 0.004 && Math.sin(r.s * 0.01) > 0;
       }
       if (boost) target = VMAX * 1.3;
-      if (brake) target = VMAX * 0.62;
+      // «Derrape» (freno): apenas frena, gira más y en las curvas carga un turbo que sale al soltar
+      if (brake) target = Math.min(target, Math.max(VMAX * 0.9, r.v * 0.97));
+      const curve = Math.abs(k) > 0.0022;
+      if (brake && curve && this.started && r.v > VMAX * 0.6) {
+        r.drift = Math.min(1, r.drift + dt * 0.55);
+        r.drifting = true;
+      } else if (r.drifting && !brake) {
+        r.drifting = false;
+        if (r.drift > 0.2) {
+          r.padBoost = Math.min(90, r.padBoost + 25 + r.drift * 45);
+          if (r.player) ev.push({ type: 'drift', power: r.drift });
+        }
+        r.drift = 0;
+      } else if (!brake) r.drift = Math.max(0, r.drift - dt);
+      // Rebufo: justo detrás de otra nave se va más rápido
+      let drafting = false;
+      for (const o of this.racers) {
+        if (o === r) continue;
+        let ds = o.s - r.s;
+        if (ds < -L / 2) ds += L;
+        if (ds > 8 && ds < 70 && Math.abs(o.u - r.u) < 3.2) drafting = true;
+      }
+      r.draft = drafting ? r.draft + dt : Math.max(0, r.draft - dt * 2);
+      if (r.draft > 0.4) target *= 1.08;
+      // Salida perfecta: turbo pulsado justo al «¡YA!» (menos de 0,6 s antes o hasta 0,4 s después)
+      if (!this.started) r.preHold = boost ? r.preHold + dt : 0;
+      else if (!r.startDone) {
+        const aiPerfect = !r.player && r.skill > 0.97;
+        const ok = (boost && r.preHold < 0.6) || aiPerfect;
+        if (ok || this.time > 0.4 || (boost && r.preHold >= 0.6)) {
+          r.startDone = true;
+          if (ok) r.padBoost = 70;
+          if (r.player) ev.push({ type: 'start', perfect: ok });
+        }
+      }
       if (r.finished !== null) target = Math.min(target, VMAX * 0.7);
       if (!this.started) target = 0;
       // Energía del turbo: se gasta al usarlo y se recarga sola y con las placas
@@ -680,9 +739,10 @@ export class HoverRace {
         if (into) {
           // Roce casi sin castigo: rebota y apenas frena
           const hit = Math.abs(r.vu) / Math.max(30, vt);
-          r.v *= 1 - Math.min(0.035, 0.004 + hit * 0.12);
-          r.vu = -r.vu * 0.45;
-          if (r.wallT <= 0 && hit > 0.06) {
+          // Solo un golpe muy de frente quita algo (como mucho un 1 %); rozar sale gratis
+          r.v *= 1 - Math.min(0.01, Math.max(0, hit - 0.12) * 0.06);
+          r.vu = -r.vu * 0.4;
+          if (r.wallT <= 0 && hit > 0.12) {
             r.wallT = 0.35;
             if (r.player) ev.push({ type: 'wall' });
           }

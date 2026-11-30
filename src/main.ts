@@ -670,6 +670,8 @@ class Game {
       document.getElementById('hover-board')?.remove();
       document.getElementById('speedlines')?.remove();
       $('hud').classList.remove('hovermode');
+      document.body.classList.remove('hovermode');
+      if (this.brakeLabelBackup) $('btn-brake').textContent = this.brakeLabelBackup;
       if (this.keysHintBackup) $('keys-hint').textContent = this.keysHintBackup;
     }
     this.delivery?.dispose();
@@ -824,8 +826,13 @@ class Game {
     this.rig.hover = true;
     this.rig.mode = 'chase';
     $('hud').classList.add('hovermode');
+    // La clase va en <body>: en el móvil los botones táctiles no están dentro del marcador
+    document.body.classList.add('hovermode');
     this.keysHintBackup = $('keys-hint').textContent ?? '';
-    $('keys-hint').textContent = 'A/D girar · Espacio turbo · B freno (curvas cerradas) · C vista · P pausa';
+    $('keys-hint').textContent = 'A/D girar · Espacio turbo (pulsa en el «¡YA!» para salir lanzado) · B derrape en las curvas: al soltar, acelerón · P pausa';
+    this.brakeLabelBackup = $('btn-brake').textContent ?? '';
+    $('btn-brake').textContent = 'Derrape';
+    this.hoverPos = 0;
     hv.place(hv.me, this.flight, 0);
     this.flight.frozen = true;
     this.chunks.warmup(this.flight.pos.x, this.flight.pos.z, 40);
@@ -836,10 +843,13 @@ class Game {
     this.setScreen('playing');
     // Ambiente de cada carrera: sol (más a menudo) o lluvia
     if (this.settings.weather) this.weather.set(Math.random() < 0.35 ? 'rain' : 'clear');
-    this.hud.toast('A/D girar · Espacio turbo · B freno', 3000);
+    this.hud.toast('Turbo justo en el «¡YA!» · derrapa (B) en las curvas', 3500);
   }
 
   private keysHintBackup = '';
+  private brakeLabelBackup = '';
+  /** puesto anterior del jugador (para avisar al adelantar) */
+  private hoverPos = 0;
   /** la carrera a ras de suelo ya ha terminado para el jugador */
   hoverDone = false;
 
@@ -865,12 +875,21 @@ class Game {
     const evs: HoverEvent[] = hv.update(this.paused ? 0 : dt, input, f, left <= 0);
     for (const e of evs) {
       if (e.type === 'wall') {
-        this.rig.addShake(1.6);
+        this.rig.addShake(0.5);
         this.audio.empty();
         this.fx.sparks(f.pos.clone(), null, 18, 40);
       } else if (e.type === 'pad') {
         this.audio.ring();
         this.rig.addShake(0.6);
+      } else if (e.type === 'drift') {
+        this.hud.toast(e.power > 0.8 ? '🔥 ¡Turbo de derrape máximo!' : '¡Turbo de derrape!', 1100);
+        this.audio.ring();
+        this.rig.addShake(0.5);
+      } else if (e.type === 'start') {
+        if (e.perfect) {
+          this.hud.split('¡Salida perfecta!', 'good');
+          this.audio.gate(true);
+        }
       } else if (e.type === 'lap') {
         this.hud.split(e.lap === hv.laps ? '¡Última vuelta!' : `Vuelta ${e.lap}/${hv.laps}`, 'good');
       } else if (e.type === 'finish') {
@@ -879,6 +898,17 @@ class Game {
         this.audio.gate(true);
         if (e.place <= 3) this.earn([0, 600, 350, 200][e.place]);
       }
+    }
+    // Adelantamientos: aviso y un poco de turbo de premio
+    if (hv.started && hv.me.finished === null) {
+      const st = hv.standings();
+      const pos = st.indexOf(hv.me) + 1;
+      if (this.hoverPos && pos < this.hoverPos) {
+        const passed = st[pos];
+        this.hud.toast(`⬆ ${pos}º · ¡Adelantas a ${passed?.name ?? 'un rival'}!`, 1200);
+        hv.me.energy = Math.min(1, hv.me.energy + 0.1);
+      }
+      this.hoverPos = pos;
     }
     hv.decorate(dt, this.camera);
     this.updateSpeedLines(f.speedKmh);
@@ -911,7 +941,7 @@ class Game {
     const pos = st.indexOf(me) + 1;
     const lap = Math.min(hv.laps, me.lap + 1);
     const rows = st.map((r, i) => `<li class="${r.player ? 'me' : ''}"><i style="background:${r.color}"></i><span>${i + 1}</span>${r.name}${r.finished !== null ? ` <em>${formatTime(r.finished)}</em>` : ''}</li>`).join('');
-    el.innerHTML = `<div class="hb-pos"><b>${pos}</b><sup>º</sup><small>/${st.length}</small></div><div class="hb-lap">Vuelta ${lap}/${hv.laps} · ${formatTime(me.finished ?? hv.time)}</div><div class="hb-energy"><i style="width:${Math.round(me.energy * 100)}%"></i><span>TURBO</span></div><ol>${rows}</ol>`;
+    el.innerHTML = `<div class="hb-pos"><b>${pos}</b><sup>º</sup><small>/${st.length}</small></div><div class="hb-lap">Vuelta ${lap}/${hv.laps} · ${formatTime(me.finished ?? hv.time)}</div><div class="hb-energy"><i style="width:${Math.round(me.energy * 100)}%"></i><span>TURBO</span></div>${me.drifting ? `<div class="hb-energy drift"><i style="width:${Math.round(me.drift * 100)}%"></i><span>DERRAPE</span></div>` : ''}${me.draft > 0.4 ? '<div class="hb-tag">REBUFO</div>' : ''}<ol>${rows}</ol>`;
   }
 
   /** Vuelo libre en solitario */
@@ -2087,6 +2117,8 @@ class Game {
   }
 
   cycleCamera() {
+    // En la carrera a ras de suelo solo tiene sentido la cámara de persecución
+    if (this.hover) return;
     if (this.screen !== 'playing' || this.paused || this.replaying) return;
     const i = CAMERA_MODES.indexOf(this.rig.mode);
     this.rig.mode = CAMERA_MODES[(i + 1) % CAMERA_MODES.length];

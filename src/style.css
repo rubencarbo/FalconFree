@@ -4904,19 +4904,23 @@ html.standalone .install {
   color: #fff;
 }
 
-/* Carrera a ras de suelo: fuera los botones que no se usan */
-#hud.hovermode #btn-stage,
-#hud.hovermode #btn-chat,
-#hud.hovermode #btn-cruise,
-#hud.hovermode #radar,
-#hud.hovermode #btn-fire,
-#hud.hovermode #btn-missile,
-#hud.hovermode #btn-talk,
-#hud.hovermode #mission,
-#hud.hovermode #missile-warning,
-#hud.hovermode #lock,
-#hud.hovermode #ring-marker,
-#hud.hovermode .mission-pill {
+/* Carrera a ras de suelo: fuera los botones que no se usan (los táctiles viven fuera del marcador) */
+body.hovermode #btn-stage,
+body.hovermode #btn-chat,
+body.hovermode #btn-cruise,
+body.hovermode #btn-view,
+body.hovermode #radar,
+body.hovermode #btn-fire,
+body.hovermode #btn-missile,
+body.hovermode #btn-talk,
+body.hovermode #btn-route-reset,
+body.hovermode #mission,
+body.hovermode #missile-warning,
+body.hovermode #lock,
+body.hovermode #ring-marker,
+body.hovermode #nav-arrow,
+body.hovermode #combo,
+body.hovermode .mission-pill {
   display: none !important;
 }
 
@@ -4935,4 +4939,23 @@ html.standalone .install {
   #speedlines {
     display: none;
   }
+}
+
+#hover-board .hb-energy.drift i {
+  background: linear-gradient(90deg, #40c8ff, #c070ff);
+}
+
+#hover-board .hb-tag {
+  justify-self: start;
+  padding: 1px 8px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  background: rgba(64, 200, 255, 0.85);
+  color: #04121c;
+}
+
+body.hovermode #btn-brake {
+  font-size: 0.82em;
 }

@@ -62,8 +62,8 @@ export class CameraRig {
       targetLook = f.pos.clone().addScaledVector(flat, 40);
       up.copy(flat);
     } else {
-      const back = this.mode === 'far' ? 130 : this.hover ? 9.5 : this.close ? 30 : 42;
-      const height = this.mode === 'far' ? 48 : this.hover ? 2.7 : this.close ? 8.5 : 12;
+      const back = this.mode === 'far' ? 130 : this.hover ? 7 : this.close ? 30 : 42;
+      const height = this.mode === 'far' ? 48 : this.hover ? 2.0 : this.close ? 8.5 : 12;
       targetPos = f.pos.clone().addScaledVector(fwd, -back).add(new THREE.Vector3(0, height, 0));
       targetLook = f.pos.clone().addScaledVector(fwd, this.hover ? 50 : 40).add(new THREE.Vector3(0, this.hover ? 0.5 : height * 0.25, 0));
     }
