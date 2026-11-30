@@ -93,6 +93,41 @@ type Mode = 'free' | 'race' | 'battle' | 'delivery' | 'waves' | 'editor' | 'war'
 /** Modos que se eligen en la pantalla «Un jugador» */
 type PfMode = 'free' | 'delivery' | 'race' | 'daily' | 'battle' | 'koth' | 'tag' | 'waves' | 'royale' | 'boss' | 'circuits' | 'war' | 'hover' | 'open';
 
+/** Resumen de una línea de cada modo (la explicación completa va en «Cómo se juega») */
+const PF_SHORT: Partial<Record<PfMode, string>> = {
+  free: 'Vuela a tu aire: aros, drones y premios.',
+  delivery: 'Recoge el paquete y entrégalo antes de que acabe el tiempo.',
+  hover: 'Carrera antigravedad: 3 vueltas, loops, saltos y 5 rivales.',
+  race: 'Pasa por todos los hitos en orden y bate a tu fantasma.',
+  daily: 'El circuito del día, igual para todos.',
+  battle: 'Combate aéreo contra bots: elige el tipo de batalla.',
+  war: 'Elige una misión: cada una tiene su escenario y su objetivo.',
+};
+
+/** Texto del botón de salida según el modo */
+const PF_GO: Partial<Record<PfMode, string>> = {
+  hover: '🏁 ¡A correr!',
+  race: '🏁 ¡A correr!',
+  daily: '🏁 ¡A correr!',
+  battle: '⚔️ ¡Al combate!',
+  koth: '⚔️ ¡Al combate!',
+  tag: '⚔️ ¡Al combate!',
+  royale: '⚔️ ¡Al combate!',
+  boss: '⚔️ ¡Al combate!',
+  war: '🎖️ ¡Empezar misión!',
+};
+
+/** Tipos de batalla con icono para las fichas */
+const BATTLE_CHIPS: Record<string, string> = {
+  ffa: '🎯 Todos contra todos',
+  teams: '🤝 Equipos',
+  squad: '🛩️ 8 contra 8',
+  coop: '🤖 Tú contra la máquina',
+  tag: '🏃 Pilla-pilla',
+  royale: '🌀 Supervivencia',
+  boss: '👾 Jefe final',
+};
+
 const PF_INFO: Record<PfMode, { title: string; desc: string }> = {
   free: { title: 'Vuelo libre', desc: 'Explora la ciudad, atraviesa aros de colores, derriba drones y recoge recompensas. Sin prisa.' },
   delivery: { title: 'Mensajero', desc: 'Atraviesa la esfera verde que flota sobre una azotea para recoger el paquete y llévalo a la esfera naranja, lejos en la ciudad. Todo en el aire, sin aterrizar. Cada entrega suma 40 s; la propina sube si eres rápido.' },
@@ -6241,7 +6276,11 @@ class Game {
     $('ach-badge').textContent = `${done}/${ACHIEVEMENTS.length}`;
     $('menu-name').textContent = this.pilotName();
     const last = store.get('lastMode') as PfMode | null;
-    $('play-sub').textContent = last && PF_INFO[last] ? `Último: ${PF_INFO[last].title}` : 'Elige un modo para un jugador';
+    $('play-sub').textContent = 'Carreras, combates y exploración';
+    // Seguir donde lo dejaste: el último modo con lo que elegiste, a un toque de despegar
+    const canContinue = !!last && !!PF_INFO[last] && last !== 'daily';
+    show('btn-continue', canContinue);
+    if (canContinue) $('continue-name').textContent = PF_INFO[last!].title;
     this.season.refresh();
     const tier = this.season.tier;
     $('season-tier').textContent = tier >= SEASON_TIERS ? 'Completo' : `Nivel ${tier}/${SEASON_TIERS}`;
@@ -6280,6 +6319,11 @@ class Game {
     // Modos
     $('btn-play').addEventListener('click', () => this.openPlay());
     $('btn-daily').addEventListener('click', () => this.openPreflight('daily'));
+    $('btn-continue').addEventListener('click', () => {
+      const last = store.get('lastMode') as PfMode | null;
+      if (last && PF_INFO[last]) this.openPreflight(last);
+    });
+    this.setupSettingsTabs();
     for (const v of ['day', 'night'] as const) {
       $(`dn-${v}`).addEventListener('click', () => {
         this.dailyVariant = v;
@@ -6745,7 +6789,25 @@ class Game {
   }
 
   private updateBattlePicker() {
-    const raw = $<HTMLSelectElement>('bp-bkind').value;
+    const sel = $<HTMLSelectElement>('bp-bkind');
+    // Fichas visuales en lugar del desplegable (el desplegable sigue guardando el valor)
+    $('bk-chips').replaceChildren(
+      ...[...sel.options]
+        .filter((o) => !o.hidden)
+        .map((o) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'bk-chip';
+          b.textContent = BATTLE_CHIPS[o.value] ?? o.textContent ?? o.value;
+          b.setAttribute('aria-pressed', String(o.value === sel.value));
+          b.addEventListener('click', () => {
+            sel.value = o.value;
+            sel.dispatchEvent(new Event('change'));
+          });
+          return b;
+        }),
+    );
+    const raw = sel.value;
     const squad = raw === 'squad';
     const kind = (squad ? 'teams' : raw) as BattleKind;
     const help: Record<BattleKind, string> = {
@@ -6760,9 +6822,9 @@ class Game {
     $('bp-help').textContent = squad ? 'Batalla grande: tú y 7 bots aliados contra 8 bots enemigos, cada uno con su indicativo.' : help[kind];
     $<HTMLInputElement>('bp-bots').closest('label')!.classList.toggle('hidden', squad);
     $('bp-limit-label').textContent = kind === 'koth' ? 'Puntos para ganar' : 'Derribos para ganar';
-    const sel = $<HTMLSelectElement>('bp-blimit');
-    for (const o of [...sel.options]) o.textContent = kind === 'koth' ? String(Number(o.value) * 10) : o.value;
-    sel.closest('label')!.classList.toggle('hidden', kind === 'tag' || kind === 'royale' || kind === 'boss');
+    const lsel = $<HTMLSelectElement>('bp-blimit');
+    for (const o of [...lsel.options]) o.textContent = kind === 'koth' ? String(Number(o.value) * 10) : o.value;
+    lsel.closest('label')!.classList.toggle('hidden', kind === 'tag' || kind === 'royale' || kind === 'boss');
     const bots = $<HTMLInputElement>('bp-bots');
     bots.min = kind === 'boss' ? '0' : '1';
     if (Number(bots.value) < Number(bots.min)) bots.value = bots.min;
@@ -7082,7 +7144,10 @@ class Game {
     // Los demás modos no usan el mundo abierto: se vuelve a un escenario normal
     if (this.stage.open && mode !== 'daily' && mode !== 'war') this.loadStage(getStage('metropolis'));
     $('pf-title').textContent = PF_INFO[mode].title;
-    $('pf-desc').textContent = PF_INFO[mode].desc;
+    $('pf-desc').textContent = PF_SHORT[mode] ?? PF_INFO[mode].desc;
+    $('pf-long').textContent = PF_INFO[mode].desc;
+    show('pf-more', !!PF_INFO[mode].desc && !!PF_SHORT[mode]);
+    ($('pf-more') as HTMLDetailsElement).open = false;
     const battleLike = mode === 'battle' || mode === 'koth' || mode === 'tag' || mode === 'royale' || mode === 'boss';
     show('pf-course', mode === 'race');
     show('pf-stage', mode !== 'daily' && mode !== 'war');
@@ -7097,7 +7162,9 @@ class Game {
     }
     if (mode === 'daily') {
       const d = dailyChallenge();
-      $('pf-desc').textContent = `${dayLabel()}: el mismo circuito de ${d.def.gates} hitos para todos. Vuélalo de día o de noche; cada versión tiene su propia clasificación.`;
+      $('pf-desc').textContent = `${dayLabel()}: el mismo circuito de ${d.def.gates} hitos para todos.`;
+      $('pf-long').textContent = 'Vuélalo de día o de noche; cada versión tiene su propia clasificación.';
+      show('pf-more', true);
       this.renderDailyChoice();
     }
     show('pf-battle', battleLike);
@@ -7116,10 +7183,12 @@ class Game {
       show('bp-help', mode === 'battle');
       this.updateBattlePicker();
     }
-    $('btn-go').textContent = 'Despegar';
+    $('btn-go').textContent = PF_GO[mode] ?? '✈️ Despegar';
     show('play', false);
     show('preflight', true);
     this.renderPlanePicker();
+    // Lo elegido, a la vista en cada carrusel
+    requestAnimationFrame(() => document.querySelectorAll<HTMLElement>('#preflight .stage-card.active').forEach((el) => el.scrollIntoView({ inline: 'center', block: 'nearest' })));
   }
 
   /** Lista de misiones de guerra agrupadas por frentes (con medallas y su avión) */
@@ -7199,6 +7268,40 @@ class Game {
         return b;
       }),
     );
+  }
+
+  /** Ajustes por pestañas: cada grupo (Piloto, Controles…) en su propia pestaña */
+  private setupSettingsTabs() {
+    const panel = document.querySelector<HTMLElement>('#settings .panel');
+    const tabs = $('set-tabs');
+    if (!panel || tabs.childElementCount) return;
+    const heads = [...panel.querySelectorAll<HTMLElement>(':scope > h3.set-group')];
+    const icons: Record<string, string> = { Piloto: '👤', Controles: '🎮', Juego: '🏁', 'Imagen y sonido': '🔊', 'Perfil en la nube': '☁️' };
+    const secs = heads.map((h) => {
+      const sec = document.createElement('section');
+      sec.className = 'set-sec';
+      let n = h.nextElementSibling;
+      while (n && !(n.matches('h3.set-group') || n.matches('.set-done'))) {
+        const nx = n.nextElementSibling;
+        sec.append(n);
+        n = nx;
+      }
+      h.replaceWith(sec);
+      return { name: h.textContent ?? '', sec };
+    });
+    const pick = (i: number) => {
+      secs.forEach((x, j) => x.sec.classList.toggle('hidden', j !== i));
+      tabs.querySelectorAll('button').forEach((b, j) => b.setAttribute('aria-selected', String(j === i)));
+    };
+    secs.forEach((x, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.innerHTML = `<span>${icons[x.name] ?? '•'}</span>${x.name.replace('Perfil en la nube', 'Nube').replace('Imagen y sonido', 'Imagen y sonido')}`;
+      b.addEventListener('click', () => pick(i));
+      tabs.append(b);
+    });
+    pick(0);
   }
 
   private renderHoverLevel() {

@@ -5137,3 +5137,303 @@ body.hovermode #btn-brake {
   color: var(--muted, #9aa4b8);
   font-size: 11px;
 }
+
+/* ================================================================ Rediseño de menús */
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Inicio: seguir donde lo dejaste (un toque) */
+.continue-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 16px;
+  text-align: left;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+  border: 2px solid rgba(255, 138, 42, 0.6);
+}
+
+.continue-btn .cb-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--orange);
+  font-size: 16px;
+}
+
+.continue-btn .cb-txt {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.continue-btn small {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.continue-btn b {
+  font-size: 17px;
+}
+
+.continue-btn .cb-go {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 138, 42, 0.25);
+  color: #ffc38a;
+}
+
+/* Modos: icono grande, nombre y una línea */
+#play .mode-group h3 {
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  color: #fff;
+}
+
+#play .mode-grid {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+
+#play .mode-card {
+  padding: 12px 12px 12px 14px;
+  min-height: 108px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--mc) 22%, transparent), rgba(255, 255, 255, 0.04));
+}
+
+#play .mode-card::before {
+  width: 4px;
+}
+
+#play .mode-card .mc-ico {
+  font-size: 26px;
+  line-height: 1;
+  margin-bottom: 4px;
+}
+
+#play .mode-card b {
+  font-size: 16px;
+}
+
+.mode-card.hover {
+  --mc: #ff3d8a;
+}
+
+.mode-card.open {
+  --mc: #2ab0e0;
+}
+
+/* Preparar vuelo: resumen corto, pasos numerados, carruseles y botón siempre a mano */
+#preflight .panel {
+  counter-reset: pfstep;
+  padding-bottom: 0;
+}
+
+#preflight .pf-desc {
+  margin: 0;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.pf-more summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--cyan);
+}
+
+.pf-more p {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+
+#preflight .field > span:first-child {
+  counter-increment: pfstep;
+  font-weight: 700;
+  color: #fff;
+}
+
+#preflight .field > span:first-child::before {
+  content: counter(pfstep);
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--orange);
+  font-size: 12px;
+  font-weight: 800;
+  vertical-align: 1px;
+}
+
+#preflight .battle-opts .field > span:first-child::before,
+#preflight .battle-opts .field > span:first-child {
+  counter-increment: none;
+}
+
+#preflight .battle-opts .field > span:first-child::before {
+  display: none;
+}
+
+#preflight .stage-list.compact {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(200px, 72%);
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding-bottom: 6px;
+  margin: 0 -4px;
+  padding-left: 4px;
+  padding-right: 4px;
+  scrollbar-width: thin;
+}
+
+#preflight .stage-list.compact .stage-card {
+  scroll-snap-align: center;
+  align-items: flex-start;
+  min-height: 74px;
+}
+
+#preflight .stage-list.compact .stage-group {
+  display: none;
+}
+
+#preflight .stage-list.compact .stage-card small {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+#preflight #war-list.stage-list.compact {
+  grid-auto-flow: row;
+  grid-auto-columns: auto;
+  overflow-x: visible;
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
+#preflight #war-list .war-front {
+  display: block;
+}
+
+.pf-go {
+  position: sticky;
+  bottom: 0;
+  margin: 4px -22px 0;
+  padding: 12px 22px max(14px, var(--safe-bottom));
+  background: linear-gradient(180deg, rgba(14, 20, 38, 0), rgba(14, 20, 38, 0.96) 30%);
+  border-radius: 0 0 20px 20px;
+}
+
+.pf-go .primary {
+  width: 100%;
+  font-size: 20px;
+}
+
+/* Tipo de batalla: fichas */
+.bk-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bk-chip {
+  padding: 8px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.bk-chip[aria-pressed='true'] {
+  background: rgba(255, 122, 26, 0.22);
+  border-color: var(--orange);
+}
+
+/* Ajustes por pestañas */
+#settings .panel {
+  padding-bottom: 0;
+}
+
+.set-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+
+.set-tabs button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid transparent;
+}
+
+.set-tabs button[aria-selected='true'] {
+  color: #fff;
+  background: rgba(255, 122, 26, 0.2);
+  border-color: var(--orange);
+}
+
+.set-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.set-done {
+  position: sticky;
+  bottom: 0;
+  margin: 4px -22px 0;
+  padding: 12px 22px max(14px, var(--safe-bottom));
+  background: linear-gradient(180deg, rgba(14, 20, 38, 0), rgba(14, 20, 38, 0.96) 30%);
+  border-radius: 0 0 20px 20px;
+}
+
+.set-done .primary {
+  width: 100%;
+}
+
+/* Que los carruseles y las pestañas no ensanchen el panel (se desplazan dentro) */
+.overlay {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+}
+
+.overlay > .panel,
+#preflight .field,
+#settings .field,
+.set-sec {
+  min-width: 0;
+  max-width: 100%;
+}
+
+#preflight .panel .field {
+  width: 100%;
+}

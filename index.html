@@ -109,6 +109,7 @@
           </div>
           <button id="btn-profile" class="profile-chip" aria-label="Cambiar nombre de piloto"><span class="pc-icon">✈</span><b id="menu-name">Piloto</b><small>Editar</small></button>
           <button id="btn-play" class="play-btn"><b>Jugar</b><small id="play-sub">Elige un modo para un jugador</small></button>
+          <button id="btn-continue" class="continue-btn hidden"><span class="cb-icon">▶</span><span class="cb-txt"><small>Seguir donde lo dejaste</small><b id="continue-name"></b></span><span class="cb-go">Un toque</span></button>
           <button id="btn-mp" class="mp-btn"><b>Multijugador</b><small>Crea una sala, únete con un código o a una partida pública</small></button>
           <div class="home-cards">
             <button id="btn-daily" class="daily-card"><span class="dc-head"><b>Desafío diario</b><span class="dc-tag">Hoy</span></span><small id="daily-sub">Un circuito nuevo cada día</small></button>
@@ -127,38 +128,38 @@
 
       <div id="play" class="overlay hidden">
         <div class="panel wide">
-          <div class="menu-head"><h2>Un jugador</h2><button class="icon-close" data-close aria-label="Volver">✕</button></div>
+          <div class="menu-head"><h2>¿Qué te apetece?</h2><button class="icon-close" data-close aria-label="Volver">✕</button></div>
           <section class="mode-group">
-            <h3>Explorar <small>Vuela a tu aire</small></h3>
+            <h3>🏁 Correr</h3>
             <div class="mode-grid">
-              <button class="mode-card free" data-mode="free"><b>Vuelo libre</b><small>Anillos, drones y recompensas en cualquier escenario</small><em data-best="free"></em></button>
-              <button class="mode-card open" data-mode="open"><b>Mundo abierto</b><small>El mundo real: elige salida y destino, o vuela sin rumbo</small></button>
-              <button class="mode-card delivery" data-mode="delivery"><b>Mensajero</b><small>Entrega paquetes contra reloj</small><em data-best="delivery"></em></button>
+              <button class="mode-card hover" data-mode="hover"><span class="mc-ico">⚡</span><b>Rasante GP</b><small>Carrera antigravedad contra 5 rivales</small></button>
+              <button class="mode-card race" data-mode="race"><span class="mc-ico">⏱</span><b>Contrarreloj</b><small>Hitos en el cielo contra tu fantasma</small><em data-best="race"></em></button>
+              <button class="mode-card circuits" data-mode="circuits"><span class="mc-ico">✏️</span><b>Mis circuitos</b><small>Crea el tuyo y compártelo</small></button>
             </div>
           </section>
           <section class="mode-group">
-            <h3>Carreras <small>Contra el reloj y contra rivales</small></h3>
+            <h3>⚔️ Combatir</h3>
             <div class="mode-grid">
-              <button class="mode-card race" data-mode="race"><b>Competición</b><small>Circuitos por hitos contra tu fantasma</small><em data-best="race"></em></button>
-              <button class="mode-card hover" data-mode="hover"><b>Rasante GP</b><small>Gran Premio antigravedad: 3 vueltas contra 5 rivales</small></button>
-              <button class="mode-card circuits" data-mode="circuits"><b>Mis circuitos</b><small>Crea el tuyo y compártelo con un código</small></button>
+              <button class="mode-card battle" data-mode="battle"><span class="mc-ico">💥</span><b>Batalla</b><small>Dogfight, equipos, supervivencia o jefe final</small></button>
+              <button class="mode-card war" data-mode="war"><span class="mc-ico">🎖️</span><b>Misiones de guerra</b><small>Episodios históricos con objetivos</small></button>
             </div>
           </section>
           <section class="mode-group">
-            <h3>Combate <small>Contra bots</small></h3>
+            <h3>🕊️ Explorar</h3>
             <div class="mode-grid">
-              <button class="mode-card battle" data-mode="battle"><b>Batalla</b><small>Todos contra todos, equipos, 8 contra 8, pilla-pilla, supervivencia o jefe final</small></button>
-              <button class="mode-card war" data-mode="war"><b>Misiones de guerra</b><small>Episodios históricos e inventados · solo o en grupo</small></button>
+              <button class="mode-card free" data-mode="free"><span class="mc-ico">✈️</span><b>Vuelo libre</b><small>A tu aire: aros, drones y premios</small><em data-best="free"></em></button>
+              <button class="mode-card open" data-mode="open"><span class="mc-ico">🌍</span><b>Mundo abierto</b><small>Vuela entre ciudades reales</small></button>
+              <button class="mode-card delivery" data-mode="delivery"><span class="mc-ico">📦</span><b>Mensajero</b><small>Entregas contra reloj</small><em data-best="delivery"></em></button>
             </div>
           </section>
-          <p class="muted">El <b>Desafío diario</b> está en la pantalla principal.</p>
         </div>
       </div>
 
       <div id="preflight" class="overlay hidden">
         <div class="panel">
           <div class="menu-head"><button id="pf-back" class="icon-close" aria-label="Volver a los modos">←</button><h2 id="pf-title">Preparar vuelo</h2><span></span></div>
-          <p id="pf-desc" class="muted left"></p>
+          <p id="pf-desc" class="pf-desc"></p>
+          <details id="pf-more" class="pf-more"><summary>Cómo se juega</summary><p id="pf-long" class="muted left"></p></details>
           <div id="pf-daily" class="field hidden">
             <span>¿De día o de noche?</span>
             <div class="daynight">
@@ -200,7 +201,8 @@
           </div>
           <div id="pf-battle" class="battle-opts hidden">
             <label id="pf-bkind-field" class="field"><span>Tipo de batalla</span>
-              <select id="bp-bkind">
+              <div id="bk-chips" class="bk-chips" role="group" aria-label="Tipo de batalla"></div>
+              <select id="bp-bkind" class="visually-hidden" tabindex="-1" aria-hidden="true">
                 <option value="ffa">Todos contra todos</option>
                 <option value="teams">Equipos: tú y bots aliados contra bots</option>
                 <option value="squad">Escuadrones: 8 contra 8</option>
@@ -221,7 +223,7 @@
               </label>
             </div>
           </div>
-          <button id="btn-go" class="primary">Despegar</button>
+          <div class="pf-go"><button id="btn-go" class="primary">Despegar</button></div>
         </div>
       </div>
 
@@ -434,7 +436,8 @@
 
       <div id="settings" class="overlay hidden">
         <div class="panel">
-          <h2>Ajustes</h2>
+          <div class="menu-head"><h2>Ajustes</h2><button class="icon-close" data-close aria-label="Cerrar">✕</button></div>
+          <div id="set-tabs" class="set-tabs" role="tablist"></div>
           <h3 class="set-group">Piloto</h3>
           <label class="field">
             <span>Nombre de piloto</span>
@@ -503,7 +506,7 @@
             </details>
             <small id="cloud-msg" class="muted left"></small>
           </div>
-          <button class="primary" data-close>Listo</button>
+          <div class="set-done"><button class="primary" data-close>Listo</button></div>
         </div>
       </div>
 
