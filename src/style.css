@@ -4903,3 +4903,36 @@ html.standalone .install {
   line-height: 10px;
   color: #fff;
 }
+
+/* Carrera a ras de suelo: fuera los botones que no se usan */
+#hud.hovermode #btn-stage,
+#hud.hovermode #btn-chat,
+#hud.hovermode #btn-cruise,
+#hud.hovermode #radar,
+#hud.hovermode #btn-fire,
+#hud.hovermode #btn-missile,
+#hud.hovermode #btn-talk,
+#hud.hovermode #mission,
+#hud.hovermode #missile-warning,
+#hud.hovermode #lock,
+#hud.hovermode #ring-marker,
+#hud.hovermode .mission-pill {
+  display: none !important;
+}
+
+/* Líneas de velocidad */
+#speedlines {
+  position: absolute;
+  inset: -10%;
+  pointer-events: none;
+  opacity: 0;
+  background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255, 255, 255, 0) 0deg 5deg, rgba(255, 255, 255, 0.55) 5deg 5.4deg, rgba(255, 255, 255, 0) 5.4deg 11deg);
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent 32%, black 78%);
+  mask-image: radial-gradient(circle at 50% 50%, transparent 32%, black 78%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #speedlines {
+    display: none;
+  }
+}

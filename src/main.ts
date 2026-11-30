@@ -668,6 +668,7 @@ class Game {
       this.jet.group.scale.setScalar(1);
       this.rig.hover = false;
       document.getElementById('hover-board')?.remove();
+      document.getElementById('speedlines')?.remove();
       $('hud').classList.remove('hovermode');
       if (this.keysHintBackup) $('keys-hint').textContent = this.keysHintBackup;
     }
@@ -833,6 +834,8 @@ class Game {
     this.lastCountdown = 0;
     this.hoverDone = false;
     this.setScreen('playing');
+    // Ambiente de cada carrera: sol (más a menudo) o lluvia
+    if (this.settings.weather) this.weather.set(Math.random() < 0.35 ? 'rain' : 'clear');
     this.hud.toast('A/D girar · Espacio turbo · B freno', 3000);
   }
 
@@ -877,7 +880,22 @@ class Game {
         if (e.place <= 3) this.earn([0, 600, 350, 200][e.place]);
       }
     }
+    hv.decorate(dt, this.camera);
+    this.updateSpeedLines(f.speedKmh);
     this.updateHoverBoard(hv);
+  }
+
+  /** Líneas de velocidad en los bordes de la pantalla (más intensas cuanto más rápido) */
+  private updateSpeedLines(kmh: number) {
+    let el = document.getElementById('speedlines');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'speedlines';
+      document.getElementById('hud')?.prepend(el);
+    }
+    const k = THREE.MathUtils.clamp((kmh - 560) / 420, 0, 1);
+    el.style.opacity = (k * 0.75).toFixed(2);
+    el.style.transform = `rotate(${(Math.random() * 6).toFixed(1)}deg) scale(${(1 + Math.random() * 0.04).toFixed(3)})`;
   }
 
   /** Marcador de la carrera: puesto, vuelta, tiempo y clasificación */

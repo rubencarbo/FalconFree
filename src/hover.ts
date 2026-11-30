@@ -12,23 +12,23 @@ import type { Box, CityGen } from './world/city';
 export const TRACK_W = 24;
 /** Separación entre muestras de la pista (m) */
 const DS = 4;
-/** Velocidad de crucero (m/s, ~570 km/h) */
-const VMAX = 158;
+/** Velocidad de crucero (m/s, ~720 km/h; con turbo y placas pasa de 1.000 km/h) */
+const VMAX = 200;
 /** Velocidad lateral máxima con el stick a tope (m/s) */
-const VLAT = 30;
+const VLAT = 34;
 /** Tiempo de respuesta lateral (s): cuanto mayor, más suave */
 const TAU = 0.22;
 /**
  * Ayuda de dirección: fracción del giro de la pista que la nave sigue sola (estilo F-Zero/WipEout
  * con asistencia). El jugador solo corrige el resto, elige la trazada y esquiva.
  */
-const ASSIST = 0.86;
+const ASSIST = 0.9;
 /** Altura a la que flota la nave sobre la pista (m) */
 const HOVER = 1.25;
 /** Tamaño de las naves respecto a los aviones normales */
-export const SHIP_SCALE = 0.34;
+export const SHIP_SCALE = 0.24;
 /** Radio de choque entre naves (m) */
-const SHIP_R = 2.4;
+const SHIP_R = 1.6;
 
 export interface HoverTrack {
   length: number;
@@ -414,6 +414,117 @@ function trackMesh(t: HoverTrack, gen: CityGen) {
   return group;
 }
 
+// ---------------------------------------------------------------- Ambiente del cielo
+/**
+ * Decorado para la carrera: nubes bajas junto a la pista, aviones y globos que pasan por los
+ * alrededores y un sol grande con resplandor.
+ */
+class HoverSky {
+  group = new THREE.Group();
+  private planes: { jet: JetModel; fl: Flight; r: number; a: number; w: number; y: number; cx: number; cz: number }[] = [];
+  private balloons: { g: THREE.Group; y0: number; ph: number }[] = [];
+  private sun: THREE.Sprite;
+  private sunDir: THREE.Vector3;
+  private t = 0;
+
+  constructor(track: HoverTrack, seed: number, sunDir: [number, number, number]) {
+    const rand = mulberry32(seed * 31 + 7);
+    this.sunDir = new THREE.Vector3(...sunDir).normalize();
+    // Nubes bajas a los lados de la pista
+    const ball = new THREE.IcosahedronGeometry(1, 2);
+    const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: new THREE.Color(0x8a96b8), emissiveIntensity: 0.45 });
+    const mats: THREE.Matrix4[] = [];
+    const tmp = { p: new THREE.Vector3(), t: new THREE.Vector3(), r: new THREE.Vector3(), u: new THREE.Vector3() };
+    for (let c = 0; c < 34; c++) {
+      frameAt(track, rand() * track.length, tmp);
+      const side = rand() < 0.5 ? -1 : 1;
+      const base = tmp.p.clone().addScaledVector(tmp.r, side * (70 + rand() * 260));
+      base.y = tmp.p.y + 35 + rand() * 120;
+      const R = 14 + rand() * 22;
+      const n = 6 + Math.floor(rand() * 6);
+      for (let i = 0; i < n; i++) {
+        const a = rand() * Math.PI * 2;
+        const d = rand() * R * 1.4;
+        const rr = R * (0.45 + rand() * 0.45);
+        const p = base.clone().add(new THREE.Vector3(Math.cos(a) * d, (rand() - 0.3) * R * 0.5, Math.sin(a) * d));
+        mats.push(new THREE.Matrix4().compose(p, new THREE.Quaternion(), new THREE.Vector3(rr * 1.2, rr * 0.8, rr)));
+      }
+    }
+    const clouds = new THREE.InstancedMesh(ball, cloudMat, mats.length);
+    mats.forEach((m, i) => clouds.setMatrixAt(i, m));
+    clouds.instanceMatrix.needsUpdate = true;
+    this.group.add(clouds);
+    // Aviones que pasan dando vueltas por los alrededores (algunos clásicos)
+    const variants: PlaneVariant[] = ['falcon', 'raptor', 'typhoon', 'spitfire', 'mustang', 'b17', 'skytrain', 'sparrow'];
+    for (let i = 0; i < 8; i++) {
+      const v = variants[i % variants.length];
+      const jet = new JetModel([0xffd040, 0x40c0ff, 0xff6040, 0x80ff80][i % 4], 0x5a606a, v);
+      jet.group.scale.setScalar(0.8);
+      const fl = new Flight();
+      fl.thrust = 0.6;
+      this.group.add(jet.group);
+      const r = 700 + rand() * 1800;
+      this.planes.push({ jet, fl, r, a: rand() * Math.PI * 2, w: ((rand() < 0.5 ? -1 : 1) * (70 + rand() * 80)) / r, y: 120 + rand() * 480, cx: (rand() - 0.5) * 600, cz: (rand() - 0.5) * 600 });
+    }
+    // Globos aerostáticos
+    const cols = [0xff5a5a, 0xffc040, 0x4ab0ff, 0x7ad860, 0xc070ff];
+    for (let i = 0; i < 6; i++) {
+      frameAt(track, rand() * track.length, tmp);
+      const g = new THREE.Group();
+      const env = new THREE.Mesh(new THREE.SphereGeometry(9, 12, 10), new THREE.MeshLambertMaterial({ color: cols[i % cols.length] }));
+      env.scale.set(1, 1.2, 1);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(9.1, 9.1, 3, 12, 1, true), new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+      const basket = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2, 2.6), new THREE.MeshLambertMaterial({ color: 0x8a5a30 }));
+      basket.position.y = -14;
+      g.add(env, band, basket);
+      const side = rand() < 0.5 ? -1 : 1;
+      g.position.copy(tmp.p).addScaledVector(tmp.r, side * (60 + rand() * 180));
+      const y0 = tmp.p.y + 45 + rand() * 90;
+      g.position.y = y0;
+      this.group.add(g);
+      this.balloons.push({ g, y0, ph: rand() * 6 });
+    }
+    // Sol: disco con resplandor (el bloom lo hace brillar)
+    const S = 64;
+    const d = new Uint8Array(S * S * 4);
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        const r = Math.hypot(x - S / 2 + 0.5, y - S / 2 + 0.5) / (S / 2);
+        const a = r < 0.28 ? 1 : Math.max(0, 1 - (r - 0.28) / 0.72) ** 2.2 * 0.75;
+        d.set([255, 244, 214, Math.round(a * 255)], (y * S + x) * 4);
+      }
+    const tex = new THREE.DataTexture(d, S, S, THREE.RGBAFormat);
+    tex.needsUpdate = true;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: new THREE.Color(1.6, 1.5, 1.3), transparent: true, depthWrite: false, fog: false }));
+    this.sun.scale.setScalar(1300);
+    this.sun.renderOrder = -0.5;
+    this.group.add(this.sun);
+  }
+
+  update(dt: number, camera: THREE.Camera) {
+    this.t += dt;
+    for (const p of this.planes) {
+      p.a += p.w * dt;
+      const x = p.cx + Math.cos(p.a) * p.r;
+      const z = p.cz + Math.sin(p.a) * p.r;
+      // Rumbo tangente al círculo
+      const tx = -Math.sin(p.a) * Math.sign(p.w);
+      const tz = Math.cos(p.a) * Math.sign(p.w);
+      p.fl.pos.set(x, p.y + Math.sin(this.t * 0.3 + p.r) * 10, z);
+      p.fl.yaw = Math.atan2(-tx, -tz);
+      p.fl.pitch = 0;
+      p.fl.roll = Math.sign(p.w) * 0.35;
+      p.jet.update(p.fl, this.t);
+    }
+    for (const b of this.balloons) {
+      b.g.position.y = b.y0 + Math.sin(this.t * 0.4 + b.ph) * 4;
+      b.g.rotation.y += dt * 0.05;
+    }
+    this.sun.position.copy(camera.position).addScaledVector(this.sunDir, 7000);
+  }
+}
+
 // ---------------------------------------------------------------- Carrera
 export class HoverRace {
   track: HoverTrack;
@@ -425,6 +536,12 @@ export class HoverRace {
   private finishedCount = 0;
   private tmp = { p: new THREE.Vector3(), t: new THREE.Vector3(), r: new THREE.Vector3(), u: new THREE.Vector3() };
   carve: (b: Box) => boolean;
+  private sky: HoverSky;
+
+  /** Decorado del cielo (cada fotograma, con la cámara) */
+  decorate(dt: number, camera: THREE.Camera) {
+    this.sky.update(dt, camera);
+  }
 
   constructor(
     private scene: THREE.Scene,
@@ -436,6 +553,8 @@ export class HoverRace {
     this.track = buildTrack(gen, seed);
     this.carve = makeCarver(this.track);
     this.group.add(trackMesh(this.track, gen));
+    this.sky = new HoverSky(this.track, seed, gen.stage.sun.dir);
+    this.group.add(this.sky.group);
     scene.add(this.group);
     const total = opts.bots + 1;
     // Parrilla: dos columnas; el jugador sale el último para tener a quién adelantar
@@ -534,7 +653,7 @@ export class HoverRace {
         // Turbo en las rectas largas cuando tienen energía
         boost = r.energy > 0.5 && Math.abs(kAhead) < 0.0015 && Math.random() < 0.9;
       }
-      if (boost) target = VMAX * 1.24;
+      if (boost) target = VMAX * 1.3;
       if (brake) target = VMAX * 0.62;
       if (r.finished !== null) target = Math.min(target, VMAX * 0.7);
       if (!this.started) target = 0;
@@ -542,7 +661,7 @@ export class HoverRace {
       r.energy = THREE.MathUtils.clamp(r.energy + (boost && this.started ? -0.24 : 0.06) * dt, 0, 1);
       r.steer += (steer - r.steer) * Math.min(1, dt * 10);
       // Velocidad
-      const acc = r.v < target ? (r.v < 60 ? 70 : 34) : 55;
+      const acc = r.v < target ? (r.v < 80 ? 85 : 42) : 55;
       r.v += Math.sign(target - r.v) * Math.min(Math.abs(target - r.v), acc * dt);
       r.padBoost = Math.max(0, r.padBoost - dt * 16);
       // Lateral: el stick fija la velocidad de lado (respuesta suave); la curva no compensada empuja hacia fuera
@@ -559,10 +678,11 @@ export class HoverRace {
         const into = Math.sign(r.vu) === Math.sign(r.u);
         r.u = Math.sign(r.u) * lim;
         if (into) {
+          // Roce casi sin castigo: rebota y apenas frena
           const hit = Math.abs(r.vu) / Math.max(30, vt);
-          r.v *= 1 - Math.min(0.14, 0.02 + hit * 0.6);
-          r.vu = -r.vu * 0.3;
-          if (r.wallT <= 0 && hit > 0.04) {
+          r.v *= 1 - Math.min(0.035, 0.004 + hit * 0.12);
+          r.vu = -r.vu * 0.45;
+          if (r.wallT <= 0 && hit > 0.06) {
             r.wallT = 0.35;
             if (r.player) ev.push({ type: 'wall' });
           }
@@ -573,7 +693,7 @@ export class HoverRace {
       r.s += vt * dt;
       for (const pad of this.track.pads) {
         if (prevS < pad.s && r.s >= pad.s && Math.abs(r.u - pad.u) < 4.5) {
-          r.padBoost = Math.min(60, r.padBoost + 38);
+          r.padBoost = Math.min(80, r.padBoost + 50);
           r.energy = Math.min(1, r.energy + 0.25);
           if (r.player) ev.push({ type: 'pad' });
         }
@@ -599,15 +719,12 @@ export class HoverRace {
         const du = A.u - B.u;
         const R2 = SHIP_R * 2;
         if (Math.abs(ds) < R2 * 1.6 && Math.abs(du) < R2) {
-          const over = (R2 - Math.abs(du)) / 2;
+          const over = ((R2 - Math.abs(du)) / 2) * 0.5;
           const dir = du >= 0 ? 1 : -1;
           A.u = THREE.MathUtils.clamp(A.u + over * dir, -lim, lim);
           B.u = THREE.MathUtils.clamp(B.u - over * dir, -lim, lim);
-          A.vu += dir * 1.5;
-          B.vu -= dir * 1.5;
-          // El de detrás pierde un poco
-          if (ds > 0) B.v *= 0.997;
-          else A.v *= 0.997;
+          A.vu += dir * 0.8;
+          B.vu -= dir * 0.8;
         }
       }
     // Colocar aviones
