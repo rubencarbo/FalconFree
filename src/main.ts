@@ -767,8 +767,17 @@ class Game {
     if (this.spectating) this.stopSpectating();
   }
 
+  /** Música de los modos de acción (el vuelo libre va sin música) */
+  private playActionMusic() {
+    if (!this.settings.music || this.settings.muted) return;
+    const name = this.audio.startMusic();
+    if (name) setTimeout(() => this.screen === 'playing' && this.hud.toast(`♪ ${name}`, 1800), 1800);
+  }
+
   // ================================================================ Sesiones
   private resetSession() {
+    this.audio.stopMusic();
+    this.autoTakeoff = null;
     this.chutes?.clear();
     this.victory = null;
     show('victory', false);
@@ -819,6 +828,7 @@ class Game {
     if (this.stage.open) this.loadStage(getStage('metropolis'));
     this.mode = 'hover';
     this.resetSession();
+    this.playActionMusic();
     this.drones.setActive(false);
     this.rings.enabled = false;
     this.rings.respawnAll([]);
@@ -894,15 +904,46 @@ class Game {
     document.body.append(el);
   }
 
-  /** Deja la carrera y sigue en vuelo libre: el avión despega desde donde está */
+  /** Despegue automático tras Rasante GP: la app pilota hasta que el avión está a salvo */
+  private autoTakeoff: { t: number; safeY: number } | null = null;
+
+  /** Deja la carrera y sigue en vuelo libre: el avión despega solo y luego te da el control */
   private hoverToFree() {
     const pos = this.flight.pos.clone();
     const yaw = this.flight.yaw;
+    const carve = this.hover?.carve ?? null;
     this.startFree();
-    this.spawnAt(pos.add(new THREE.Vector3(0, 3, 0)), yaw);
-    this.flight.pitch = 0.3;
+    // Altura segura: por encima de todos los edificios en 1,5 km (con la ciudad completa)
+    this.gen.carve = null;
+    this.gen.clearBlocks();
+    const safeY = this.gen.maxHeightNear(pos.x, pos.z, 1500) + 70;
+    // Mientras sube, sin los edificios de la pista (lo que vería el jugador al salir de ella)
+    this.gen.carve = carve;
+    this.gen.clearBlocks();
+    this.chunks.reset();
+    this.spawnAt(pos.add(new THREE.Vector3(0, 2, 0)), yaw);
     this.flight.frozen = false;
-    this.hud.split('¡Despegue! Vuelo libre', 'good');
+    this.autoTakeoff = { t: 0, safeY };
+    this.hud.split('Despegue automático…', 'good');
+  }
+
+  /** Mandos del despegue automático: alas niveladas, morro arriba y turbo al principio */
+  private takeoffInput(dt: number): FlightInput {
+    const at = this.autoTakeoff!;
+    const f = this.flight;
+    at.t += dt;
+    this.invuln = Math.max(this.invuln, 1);
+    if ((at.t > 2.5 && f.pos.y > at.safeY) || at.t > 14) {
+      this.autoTakeoff = null;
+      // Vuelve la ciudad entera y el mando pasa al jugador
+      this.gen.carve = null;
+      this.gen.clearBlocks();
+      this.chunks.reset();
+      this.input.reset();
+      this.hud.split('¡Tienes el control!', 'good');
+      this.audio.gate(true);
+    }
+    return { x: 0, y: THREE.MathUtils.clamp((0.6 - f.pitch) * 3, -1, 1), boost: at.t < 3, climb: false, fire: false, brake: false };
   }
 
   /** Rasante GP: nivel de los rivales (0 fácil · 1 normal · 2 difícil) */
@@ -1323,6 +1364,7 @@ class Game {
     this.mode = 'race';
     this.courseDef = def;
     this.resetSession();
+    this.playActionMusic();
     this.customCircuit = custom ?? null;
     this.isDaily = !!daily;
     this.dailyKey = daily ?? '';
@@ -1509,6 +1551,7 @@ class Game {
     this.audio.init();
     this.mode = 'delivery';
     this.resetSession();
+    this.playActionMusic();
     this.drones.setActive(false);
     this.spawnAt(new THREE.Vector3(0, this.safeAltitude(0, 0), 0), this.spawnYaw());
     this.rings.respawnAll(this.chunks.loaded());
@@ -1527,6 +1570,7 @@ class Game {
     this.mode = 'war';
     this.pfWar = def;
     this.resetSession();
+    this.playActionMusic();
     if (def.plane) {
       this.planeOverride = def.plane;
       this.applyLoadout();
@@ -1696,6 +1740,7 @@ class Game {
     this.audio.init();
     this.mode = 'waves';
     this.resetSession();
+    this.playActionMusic();
     this.drones.setActive(false);
     this.spawnAt(new THREE.Vector3(0, this.safeAltitude(0, 0), 0), this.spawnYaw());
     this.rings.respawnAll(this.chunks.loaded());
@@ -1847,6 +1892,7 @@ class Game {
     this.mode = 'battle';
     this.battleConfig = config;
     this.resetSession();
+    this.playActionMusic();
     this.drones.setActive(false);
     this.rings.enabled = false;
     this.rings.respawnAll([]);
@@ -2088,6 +2134,7 @@ class Game {
   // ================================================================ Pantallas
   private setScreen(s: Screen) {
     this.screen = s;
+    if (s === 'menu' || s === 'lobby') this.audio.stopMusic();
     show('menu', s === 'menu');
     show('crash', false);
     show('race-results', s === 'results' && this.mode === 'race');
@@ -3420,7 +3467,7 @@ class Game {
     this.updateWonders(dt);
     this.guns.damageMul = (this.doubleDamage > 0 ? 2 : 1) * (1 + 0.25 * (this.waveLevels.damage ?? 0));
     this.tagImmune = Math.max(0, this.tagImmune - dt);
-    const input = this.paused ? { x: 0, y: 0, boost: false, climb: false, fire: false } : this.input.read();
+    const input = this.paused ? { x: 0, y: 0, boost: false, climb: false, fire: false } : this.autoTakeoff ? this.takeoffInput(dt) : this.input.read();
     if (input.brake && !this.wasBraking && !f.frozen) this.hud.toast('Freno aerodinámico', 700);
     this.wasBraking = !!input.brake;
     this.lastInput = input;
@@ -3536,7 +3583,7 @@ class Game {
           this.hud.toast(`¡Demasiado rápido para aterrizar! Frena (B / Freno) por debajo de 340 km/h`, 2000);
         }
       }
-      if (!f.frozen && this.checkCollision()) break;
+      if (!f.frozen && !this.autoTakeoff && this.checkCollision()) break;
     }
     if (!this.alive) return;
     if (this.stream) this.updateCruise(dt);
@@ -6608,6 +6655,13 @@ class Game {
       ['set-aim', () => (this.settings.aimAssist = !this.settings.aimAssist)],
       ['set-sound', () => (this.settings.muted = !this.settings.muted)],
       [
+        'set-music',
+        () => {
+          this.settings.music = !this.settings.music;
+          if (!this.settings.music) this.audio.stopMusic();
+        },
+      ],
+      [
         'set-quality',
         () => {
           const order: QualitySetting[] = ['auto', 'low', 'medium', 'high'];
@@ -6768,6 +6822,7 @@ class Game {
     set('set-invert', s.invertY, 'Invertido', 'Normal');
     set('set-aim', s.aimAssist, 'Activado', 'Desactivado');
     set('set-sound', !s.muted, 'Sí', 'No');
+    set('set-music', s.music, 'Sí', 'No');
     set('set-quality', s.quality !== 'low', s.quality === 'auto' ? `Automática · ${QUALITY_LABELS[this.autoQ.level]}` : QUALITY_LABELS[s.quality], QUALITY_LABELS.low);
     set('set-weather', s.weather, 'Variable', 'Siempre despejado');
     set('set-vibration', s.vibration, 'Sí', 'No');

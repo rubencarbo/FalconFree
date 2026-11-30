@@ -33,6 +33,8 @@ export interface Settings {
   name: string;
   invertY: boolean;
   muted: boolean;
+  /** música en los modos de acción */
+  music: boolean;
   /** 0.5 .. 1.5 */
   sensitivity: number;
   aimAssist: boolean;
@@ -97,6 +99,7 @@ function defaults(): Settings {
     name: '',
     invertY: false,
     muted: false,
+    music: true,
     sensitivity: 1,
     aimAssist: true,
     quality: 'auto',
@@ -139,6 +142,7 @@ export function loadSettings(): Settings {
       name: typeof s.name === 'string' ? s.name.slice(0, 16) : d.name,
       invertY: !!s.invertY,
       muted: !!s.muted,
+      music: s.music ?? true,
       sensitivity: clamp(Number(s.sensitivity ?? 1), 0.5, 1.5),
       aimAssist: s.aimAssist ?? true,
       quality: (['auto', 'low', 'medium', 'high'] as const).includes(s.quality as QualitySetting) ? (s.quality as QualitySetting) : d.quality,

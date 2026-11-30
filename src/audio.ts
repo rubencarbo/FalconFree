@@ -1,5 +1,25 @@
+import { ChipMusic, SONGS } from './music';
+
 /** Sonido sintetizado con WebAudio (sin archivos) */
 export class GameAudio {
+  private music?: ChipMusic;
+  private lastSong = -1;
+
+  /** Música chiptune: una canción al azar (distinta de la anterior); devuelve su nombre */
+  startMusic(): string | null {
+    this.init();
+    if (!this.ctx || !this.master) return null;
+    this.music ??= new ChipMusic(this.ctx, this.master);
+    let i = Math.floor(Math.random() * SONGS.length);
+    if (i === this.lastSong) i = (i + 1) % SONGS.length;
+    this.lastSong = i;
+    return this.music.play(i);
+  }
+
+  stopMusic() {
+    this.music?.stop();
+  }
+
   private ctx?: AudioContext;
   private master?: GainNode;
   private engineGain?: GainNode;

@@ -866,7 +866,10 @@ function trackMesh(t: HoverTrack, gen: CityGen) {
   rg.setAttribute('uv', new THREE.Float32BufferAttribute(ruv, 2));
   rg.setIndex(ri);
   rg.computeVertexNormals();
-  const road = new THREE.Mesh(rg, new THREE.MeshLambertMaterial({ map: roadTexture(t.theme) }));
+  // De noche la pista brilla un poco por sí misma (como iluminada por focos): se ven bien carriles y bandas
+  const night = !!gen.stage.night;
+  const roadTex = roadTexture(t.theme);
+  const road = new THREE.Mesh(rg, new THREE.MeshLambertMaterial({ map: roadTex, emissive: night ? 0xffffff : 0x000000, emissiveMap: night ? roadTex : null, emissiveIntensity: night ? 0.55 : 0 }));
   group.add(road);
   // Muros (verde azulado con canto claro) y canto inferior de la plataforma
   const wp: number[] = [];
@@ -916,7 +919,7 @@ function trackMesh(t: HoverTrack, gen: CityGen) {
   wg.setAttribute('position', new THREE.Float32BufferAttribute(wp, 3));
   wg.setAttribute('color', new THREE.Float32BufferAttribute(wc, 3));
   wg.computeVertexNormals();
-  group.add(new THREE.Mesh(wg, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+  group.add(new THREE.Mesh(wg, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: night ? 0x3a4a52 : 0x000000 })));
   // Pilares donde la pista va alta
   const pil: THREE.Matrix4[] = [];
   for (let i = 0; i < n; i += 12) {
