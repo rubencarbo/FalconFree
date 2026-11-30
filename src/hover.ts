@@ -4,7 +4,7 @@ import { mulberry32 } from './world/noise';
 import type { Box, CityGen } from './world/city';
 
 /**
- * Carrera a ras de suelo (antigravedad): una pista cerrada que serpentea por el escenario,
+ * Rasante GP, carrera antigravedad: una pista cerrada que serpentea por el escenario,
  * con muros, bandas, placas de turbo y rivales. Los aviones flotan pegados a la pista.
  */
 

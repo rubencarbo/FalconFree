@@ -97,7 +97,7 @@ const PF_INFO: Record<PfMode, { title: string; desc: string }> = {
   free: { title: 'Vuelo libre', desc: 'Explora la ciudad, atraviesa aros de colores, derriba drones y recoge recompensas. Sin prisa.' },
   delivery: { title: 'Mensajero', desc: 'Atraviesa la esfera verde que flota sobre una azotea para recoger el paquete y llévalo a la esfera naranja, lejos en la ciudad. Todo en el aire, sin aterrizar. Cada entrega suma 40 s; la propina sube si eres rápido.' },
   open: { title: 'Mundo abierto', desc: 'Vuela sobre el mundo real con sus ciudades, montañas y costas. Elige salida y destino, o sal desde una gran ciudad al azar.' },
-  hover: { title: 'Carrera a ras de suelo', desc: 'Carrera de 3 vueltas contra 5 rivales en una pista que serpentea por el escenario. El avión flota pegado a la pista: tú solo giras (A/D o joystick). Turbo con Espacio, freno con B para las curvas cerradas y placas naranjas de acelerón. No se puede chocar con el suelo; los muros frenan.' },
+  hover: { title: 'Rasante GP', desc: 'El Gran Premio antigravedad de FalconSky: 3 vueltas a toda velocidad por una pista que atraviesa el escenario, contra 5 rivales. La nave flota pegada a la pista y va recta hasta que giras (A/D o joystick). Turbo con Espacio (púlsalo justo en el «¡YA!» para salir lanzado), derrape con B en las curvas para ganar un acelerón al soltar, ve a rebufo de los rivales y pisa las placas naranjas.' },
   race: { title: 'Competición', desc: 'Pasa por todos los hitos en orden. Entre hitos elige ruta: la baja tiene anillos que restan 1 s y la alta anillos de acelerón. Corres contra tu fantasma.' },
   daily: { title: 'Desafío diario', desc: '' },
   battle: { title: 'Batalla', desc: 'Combate aéreo contra bots. Gana quien llegue antes a los derribos indicados.' },
@@ -810,7 +810,7 @@ class Game {
     this.applyLoadout();
   }
 
-  /** Carrera a ras de suelo (demo): pista que atraviesa el escenario y 5 rivales */
+  /** Rasante GP: carrera antigravedad por una pista que atraviesa el escenario, contra 5 rivales */
   startHover() {
     this.audio.init();
     if (this.stage.open) this.loadStage(getStage('metropolis'));
@@ -851,6 +851,7 @@ class Game {
     this.setScreen('playing');
     // Ambiente de cada carrera: sol (más a menudo) o lluvia
     if (this.settings.weather) this.weather.set(Math.random() < 0.35 ? 'rain' : 'clear');
+    this.hud.split('Rasante GP', 'good');
     this.hud.toast('Turbo justo en el «¡YA!» · derrapa (B) en las curvas', 3500);
   }
 
