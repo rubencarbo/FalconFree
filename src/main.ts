@@ -669,6 +669,7 @@ class Game {
       this.jet.group.scale.setScalar(1);
       this.rig.hover = false;
       this.rig.hoverDir = null;
+      this.rig.hoverUp = null;
       if (this.tiltBackup !== null) this.rig.tilt = this.tiltBackup;
       this.tiltBackup = null;
       document.getElementById('hover-board')?.remove();
@@ -830,6 +831,7 @@ class Game {
     this.rig.hover = true;
     this.rig.mode = 'chase';
     this.rig.hoverDir = new THREE.Vector3();
+    this.rig.hoverUp = new THREE.Vector3(0, 1, 0);
     // Inclinación de cámara contenida: se lee mejor el ángulo de la nave respecto a la pista
     this.tiltBackup = this.rig.tilt;
     this.rig.tilt = Math.min(this.rig.tilt, 0.3);
@@ -884,6 +886,7 @@ class Game {
     f.thrust = input.boost ? 1 : input.brake ? 0.2 : 0.6;
     const evs: HoverEvent[] = hv.update(this.paused ? 0 : dt, input, f, left <= 0);
     if (this.rig.hoverDir) hv.camDir(this.rig.hoverDir);
+    if (this.rig.hoverUp) hv.camUp(this.rig.hoverUp);
     for (const e of evs) {
       if (e.type === 'wall') {
         this.rig.addShake(0.5);
@@ -892,6 +895,17 @@ class Game {
       } else if (e.type === 'pad') {
         this.audio.ring();
         this.rig.addShake(0.6);
+      } else if (e.type === 'jump') {
+        this.audio.ring();
+      } else if (e.type === 'land') {
+        this.rig.addShake(e.air > 1 ? 1.2 : 0.6);
+        if (e.air > 1) this.hud.toast(`🛫 ¡Salto de ${e.air.toFixed(1)} s!`, 1100);
+      } else if (e.type === 'fall') {
+        this.hud.split('¡Al vacío!', 'bad');
+        this.audio.empty();
+        this.rig.addShake(1.5);
+      } else if (e.type === 'loop') {
+        this.hud.toast('🌀 ¡Loop!', 1000);
       } else if (e.type === 'drift') {
         this.hud.toast(e.power > 0.8 ? '🔥 ¡Turbo de derrape máximo!' : '¡Turbo de derrape!', 1100);
         this.audio.ring();

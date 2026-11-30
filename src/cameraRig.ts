@@ -24,6 +24,9 @@ export class CameraRig {
   hover = false;
   /** Carrera a ras de suelo: dirección de la cámara (la de la pista, no la del morro) */
   hoverDir: THREE.Vector3 | null = null;
+  /** Carrera a ras de suelo: «arriba» de la pista (en los loops la cámara gira con ella) */
+  hoverUp: THREE.Vector3 | null = null;
+  private upS = new THREE.Vector3(0, 1, 0);
 
   constructor(public camera: THREE.PerspectiveCamera) {}
 
@@ -66,8 +69,14 @@ export class CameraRig {
     } else {
       const back = this.mode === 'far' ? 130 : this.hover ? 7 : this.close ? 30 : 42;
       const height = this.mode === 'far' ? 48 : this.hover ? 2.0 : this.close ? 8.5 : 12;
-      targetPos = f.pos.clone().addScaledVector(fwd, -back).add(new THREE.Vector3(0, height, 0));
-      targetLook = f.pos.clone().addScaledVector(fwd, this.hover ? 50 : 40).add(new THREE.Vector3(0, this.hover ? 0.5 : height * 0.25, 0));
+      const hu = this.hover && this.hoverUp ? this.hoverUp : null;
+      if (hu) {
+        // Arriba de la pista suavizado: en los loops la cámara rueda con el rizo
+        this.upS.lerp(hu, Math.min(1, dt * 10)).normalize();
+        up.copy(this.upS);
+      }
+      targetPos = f.pos.clone().addScaledVector(fwd, -back).addScaledVector(hu ? this.upS : up, height);
+      targetLook = f.pos.clone().addScaledVector(fwd, this.hover ? 50 : 40).addScaledVector(hu ? this.upS : up, this.hover ? 0.5 : height * 0.25);
     }
 
     if (!this.initialized) {
@@ -82,7 +91,7 @@ export class CameraRig {
     cam.position.copy(this.pos);
     cam.up.copy(up);
     cam.lookAt(this.look);
-    if (this.mode !== 'top') {
+    if (this.mode !== 'top' && !(this.hover && this.hoverUp)) {
       // Inclinar un poco la cámara con el alabeo
       cam.rotateZ(f.roll * this.tilt);
     }

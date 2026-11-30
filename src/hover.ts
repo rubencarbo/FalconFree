@@ -48,7 +48,20 @@ export interface HoverTrack {
   /** curvatura horizontal con signo (izquierda +) */
   k: Float32Array;
   pads: { s: number; u: number }[];
+  /** tipo de cada muestra: 0 pista normal · 1 loop · 2 hueco de salto (sin pista) */
+  kind: Uint8Array;
+  /** saltos: borde de la rampa (s0) y fin del hueco (s1) */
+  jumps: { s0: number; s1: number }[];
+  /** loops: principio y fin (s) */
+  loops: { s0: number; s1: number }[];
 }
+
+/** Radio de los loops (m) y gravedad de los saltos (m/s², más fuerte que la real para que sean ágiles) */
+const LOOP_R = 55;
+const GRAVITY = 45;
+/** Ángulo de salida de las rampas (rad) y largo del hueco (m) */
+const KICK = 0.21;
+const GAP = 80;
 
 export interface Racer {
   id: string;
@@ -80,6 +93,13 @@ export interface Racer {
   startDone: boolean;
   /** tiempo con el turbo pulsado antes de la salida (s) */
   preHold: number;
+  /** en el aire (salto): altura sobre la pista, velocidad vertical y tiempo en el aire */
+  air: boolean;
+  h: number;
+  vy: number;
+  airT: number;
+  /** cayendo al vacío (s que quedan hasta reaparecer) */
+  fallT: number;
   steer: number;
   skill: number;
   lane: number;
@@ -94,7 +114,11 @@ export type HoverEvent =
   | { type: 'wall' }
   | { type: 'pad' }
   | { type: 'drift'; power: number }
-  | { type: 'start'; perfect: boolean };
+  | { type: 'start'; perfect: boolean }
+  | { type: 'jump' }
+  | { type: 'land'; air: number }
+  | { type: 'fall' }
+  | { type: 'loop' };
 
 const RIVALS: { name: string; color: number; body: number; variant: PlaneVariant }[] = [
   { name: 'Vespa', color: 0xffd040, body: 0x2a2e36, variant: 'falcon' },
@@ -142,7 +166,7 @@ export function buildTrack(gen: CityGen, seed: number): HoverTrack {
   }
   const curve = new THREE.CatmullRomCurve3(loop.filter((_, i) => i % 6 === 0), true, 'centripetal');
   const L = curve.getLength();
-  const n = Math.ceil(L / DS);
+  let n = Math.ceil(L / DS);
   const P: THREE.Vector3[] = curve.getSpacedPoints(n).slice(0, n);
   // Alturas: por encima del relieve (envolvente), suavizadas, con lomas suaves
   const g = P.map((p) => Math.max(0, gen.groundAt(p.x, p.z)));
@@ -183,7 +207,108 @@ export function buildTrack(gen: CityGen, seed: number): HoverTrack {
     const rot = P.slice(best).concat(P.slice(0, best));
     P.splice(0, n, ...rot);
   }
-  // Marco de cada muestra (con peralte en las curvas)
+  // Curvatura plana (para buscar rectas donde poner loops y saltos)
+  const flatK = (Q: THREE.Vector3[]) => {
+    const m = Q.length;
+    const hd = Q.map((_, i) => {
+      const a2 = Q[(i + 1) % m];
+      const b2 = Q[(i - 1 + m) % m];
+      return Math.atan2(-(a2.x - b2.x), -(a2.z - b2.z));
+    });
+    return hd.map((_, i) => Math.abs(Math.atan2(Math.sin(hd[(i + 1) % m] - hd[i]), Math.cos(hd[(i + 1) % m] - hd[i]))) / DS);
+  };
+  /** Curvatura máxima en una ventana (para escoger el tramo más recto disponible) */
+  const maxK = (kk: number[], i: number, len: number) => {
+    let m = 0;
+    for (let d = -6; d <= len; d++) m = Math.max(m, kk[(i + d + kk.length) % kk.length]);
+    return m;
+  };
+  const Y = new THREE.Vector3(0, 1, 0);
+  // ---- Loop: en una recta larga de la mitad de la vuelta, con un pequeño desplazamiento lateral
+  // (tirabuzón) para que la salida no choque con la entrada; luego una ese suave vuelve al trazado
+  let kind: number[] = P.map(() => 0);
+  const loopFrames = new Map<number, THREE.Vector3>();
+  {
+    const kk = flatK(P);
+    const span = 110;
+    // El tramo más recto entre el 25 % y el 80 % de la vuelta
+    let a = -1;
+    let best = Infinity;
+    for (let i = Math.floor(n * 0.25); i < Math.floor(n * 0.8) - span; i += 2) {
+      const m = maxK(kk, i, span);
+      if (m < best) {
+        best = m;
+        a = i;
+      }
+    }
+    if (a > 0 && best < 1 / 260) {
+      const A = P[a].clone();
+      const B = P[a + span].clone();
+      const T0 = B.clone().sub(A).setY(0).normalize();
+      const R0 = new THREE.Vector3().crossVectors(T0, Y).normalize();
+      const shift = TRACK.w + 10;
+      const m = Math.round((2 * Math.PI * LOOP_R) / DS);
+      const loopPts: THREE.Vector3[] = [];
+      for (let j = 0; j < m; j++) {
+        const th = (j / m) * Math.PI * 2;
+        loopPts.push(A.clone().addScaledVector(T0, LOOP_R * Math.sin(th)).addScaledVector(Y, LOOP_R * (1 - Math.cos(th))).addScaledVector(R0, (shift * j) / m));
+      }
+      const E = A.clone().addScaledVector(R0, shift);
+      const cnt = Math.round(B.distanceTo(A) / DS);
+      const trans: THREE.Vector3[] = [];
+      for (let j = 0; j < cnt; j++) {
+        const t = j / cnt;
+        const sm = t * t * (3 - 2 * t);
+        trans.push(A.clone().lerp(B, t).addScaledVector(R0, shift * (1 - sm)).setY(E.y + (B.y - E.y) * t));
+      }
+      const head = P.slice(0, a);
+      const tail = P.slice(a + span);
+      const newP = [...head, ...loopPts, ...trans, ...tail];
+      kind = newP.map((_, i) => (i >= head.length && i < head.length + m ? 1 : 0));
+      for (let j = 0; j < m; j++) loopFrames.set(head.length + j, R0);
+      P.splice(0, P.length, ...newP);
+    }
+  }
+  n = P.length;
+  // ---- Saltos: rampa con chevrones, hueco sin pista y aterrizaje, en rectas lejos de la salida y del loop
+  const jumps: { s0: number; s1: number }[] = [];
+  {
+    const kk = flatK(P);
+    const gapN = Math.round(GAP / DS);
+    const need = 15 + gapN + 15;
+    const free = (i: number) => {
+      for (let d = -70; d <= need + 40; d++) if (kind[(i + d + n) % n] !== 0) return false;
+      return true;
+    };
+    // Los dos tramos más rectos libres (lejos de la salida, del loop y entre sí)
+    const cands: { i: number; m: number }[] = [];
+    for (let i = 90; i < n - need - 60; i += 3) if (free(i)) cands.push({ i, m: maxK(kk, i - 15, need) });
+    cands.sort((x, y) => x.m - y.m);
+    const chosen: number[] = [];
+    for (const c of cands) {
+      if (chosen.length >= 2 || c.m > 1 / 400) break;
+      if (chosen.some((q) => Math.abs(q - c.i) < 250)) continue;
+      chosen.push(c.i);
+    }
+    for (const i of chosen.sort((x, y) => x - y)) {
+      // Loma alrededor del salto (más vacío bajo el hueco) y rampa de 60 m antes del borde
+      for (let d = -70; d <= gapN + 70; d++) {
+        const idx = (i + d + n) % n;
+        const t = Math.min(1, Math.max(0, d < 0 ? 1 + d / 70 : d > gapN ? 1 - (d - gapN) / 70 : 1));
+        P[idx].y += 9 * (t * t * (3 - 2 * t));
+      }
+      for (let d = -15; d <= 0; d++) P[(i + d + n) % n].y += 3.2 * (1 + d / 15);
+      // El hueco sigue la línea entre el borde y el aterrizaje (solo cuenta para la física)
+      const y0 = P[i].y;
+      const y1 = P[(i + gapN + 1) % n].y;
+      for (let d = 1; d <= gapN; d++) {
+        P[(i + d) % n].y = y0 + ((y1 - y0) * d) / (gapN + 1);
+        kind[(i + d) % n] = 2;
+      }
+      jumps.push({ s0: i * DS, s1: (i + gapN + 1) * DS });
+    }
+  }
+  // ---- Marco de cada muestra (con peralte en las curvas; en el loop, el «arriba» mira al centro)
   const pos = new Float32Array(n * 3);
   const tan = new Float32Array(n * 3);
   const right = new Float32Array(n * 3);
@@ -192,33 +317,52 @@ export function buildTrack(gen: CityGen, seed: number): HoverTrack {
   const yaw = (t: THREE.Vector3) => Math.atan2(-t.x, -t.z);
   const T: THREE.Vector3[] = P.map((_, i) => P[(i + 1) % n].clone().sub(P[(i - 1 + n) % n]).normalize());
   for (let i = 0; i < n; i++) {
+    if (kind[i] === 1 || kind[(i + 1) % n] === 1 || kind[(i - 1 + n) % n] === 1) {
+      k[i] = 0;
+      continue;
+    }
     let d = yaw(T[(i + 1) % n]) - yaw(T[(i - 1 + n) % n]);
     d = Math.atan2(Math.sin(d), Math.cos(d));
     k[i] = d / (2 * DS);
   }
-  const ks = smooth(Array.from(k), 6);
-  const Y = new THREE.Vector3(0, 1, 0);
+  const ksm = (a: number[], w: number) =>
+    a.map((_, i) => {
+      let sum = 0;
+      for (let d = -w; d <= w; d++) sum += a[(i + d + n) % n];
+      return sum / (2 * w + 1);
+    });
+  const ks = ksm(Array.from(k), 6);
   for (let i = 0; i < n; i++) {
-    k[i] = ks[i];
     const t = T[i];
-    const r = new THREE.Vector3().crossVectors(t, Y).normalize();
-    // Curva a la izquierda (k > 0): el borde derecho sube
-    const bank = THREE.MathUtils.clamp(ks[i] * 55, -0.32, 0.32);
-    const rb = r.clone().multiplyScalar(Math.cos(bank)).addScaledVector(Y, Math.sin(bank)).normalize();
+    let rb: THREE.Vector3;
+    if (kind[i] === 1) {
+      k[i] = 0;
+      rb = loopFrames.get(i)!.clone();
+    } else {
+      k[i] = ks[i];
+      const r = new THREE.Vector3().crossVectors(t, Y).normalize();
+      // Curva a la izquierda (k > 0): el borde derecho sube
+      const bank = THREE.MathUtils.clamp(ks[i] * 55, -0.32, 0.32);
+      rb = r.clone().multiplyScalar(Math.cos(bank)).addScaledVector(Y, Math.sin(bank)).normalize();
+    }
     const ub = new THREE.Vector3().crossVectors(rb, t).normalize();
     pos.set([P[i].x, P[i].y, P[i].z], i * 3);
     tan.set([t.x, t.y, t.z], i * 3);
     right.set([rb.x, rb.y, rb.z], i * 3);
     up.set([ub.x, ub.y, ub.z], i * 3);
   }
-  // Placas de turbo en las rectas
+  // Placas de turbo en las rectas (lejos de loops y saltos)
   const pads: { s: number; u: number }[] = [];
   for (let i = 60; i < n - 30; i += 70 + Math.floor(rand() * 40)) {
     let straight = true;
-    for (let d = -10; d <= 25; d++) if (Math.abs(k[(i + d) % n]) > 0.0035) straight = false;
+    for (let d = -10; d <= 25; d++) if (Math.abs(k[(i + d) % n]) > 0.0035 || kind[(i + d) % n] !== 0) straight = false;
+    if (jumps.some((j) => Math.abs(j.s0 - i * DS) < 140)) straight = false;
     if (straight) pads.push({ s: i * DS, u: [-TRACK.w / 4, 0, TRACK.w / 4][Math.floor(rand() * 3)] });
   }
-  return { length: n * DS, n, pos, tan, right, up, k, pads };
+  const loops: { s0: number; s1: number }[] = [];
+  const li = kind.indexOf(1);
+  if (li >= 0) loops.push({ s0: li * DS, s1: (li + kind.filter((x) => x === 1).length) * DS });
+  return { length: n * DS, n, pos, tan, right, up, k, pads, kind: Uint8Array.from(kind), jumps, loops };
 }
 
 /** Punto, tangente, derecha y arriba de la pista en la distancia s (interpolado) */
@@ -361,7 +505,8 @@ function trackMesh(t: HoverTrack, gen: CityGen) {
     rp.push(a.x, a.y, a.z, b.x, b.y, b.z);
     const v = (i * DS) / 24;
     ruv.push(0, v, 1, v);
-    if (i < n) {
+    // Sin firme en los huecos de los saltos
+    if (i < n && t.kind[i % n] !== 2 && t.kind[(i + 1) % n] !== 2) {
       const o = i * 2;
       ri.push(o, o + 1, o + 2, o + 1, o + 3, o + 2);
     }
@@ -385,6 +530,7 @@ function trackMesh(t: HoverTrack, gen: CityGen) {
   const wallH = 1.9;
   const thick = 1.3;
   for (let i = 0; i < n; i++) {
+    if (t.kind[i] === 2 || t.kind[(i + 1) % n] === 2) continue;
     const p0 = P(i);
     const p1 = P(i + 1);
     const r0 = R(i);
@@ -421,6 +567,7 @@ function trackMesh(t: HoverTrack, gen: CityGen) {
   // Pilares donde la pista va alta
   const pil: THREE.Matrix4[] = [];
   for (let i = 0; i < n; i += 12) {
+    if (t.kind[i] !== 0) continue;
     const p = P(i);
     const gnd = Math.max(0, gen.groundAt(p.x, p.z));
     const hh = p.y - thick - gnd;
@@ -495,6 +642,29 @@ function trackMesh(t: HoverTrack, gen: CityGen) {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex([0, 1, 2, 0, 2, 3]);
     group.add(new THREE.Mesh(g, chev));
+  }
+  // Rampas de salto: chevrones naranjas a todo lo ancho en los 60 m antes del borde
+  for (const j of t.jumps) {
+    const pp: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    const steps = 15;
+    for (let q = 0; q <= steps; q++) {
+      frameAt(t, j.s0 - 60 + (60 * q) / steps, tmp);
+      for (const side of [-1, 1]) {
+        const v = tmp.p.clone().addScaledVector(tmp.r, side * (hw - 0.4)).addScaledVector(tmp.u, 0.07);
+        pp.push(v.x, v.y, v.z);
+        uv.push(side < 0 ? 0 : 3, q * 0.6);
+      }
+      if (q < steps) idx.push(q * 2, q * 2 + 1, q * 2 + 2, q * 2 + 1, q * 2 + 3, q * 2 + 2);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    const rampTex = chevronTexture();
+    rampTex.wrapS = rampTex.wrapT = THREE.RepeatWrapping;
+    group.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: rampTex, color: new THREE.Color(1.5, 1.2, 1), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
   }
   // Pórtico de salida con banda a cuadros
   frameAt(t, 0, tmp);
@@ -693,6 +863,11 @@ export class HoverRace {
         draft: 0,
         startDone: false,
         preHold: 0,
+        air: false,
+        h: 0,
+        vy: 0,
+        airT: 0,
+        fallT: 0,
         steer: 0,
         skill: RIVAL.skill0 + (i / total) * RIVAL.skillSpan + Math.random() * 0.02,
         lane: (Math.random() - 0.5) * TRACK.w * 0.35,
@@ -715,15 +890,35 @@ export class HoverRace {
   /** Posición del avión de un corredor en el mundo */
   place(r: Racer, f: Flight, time: number) {
     const fr = frameAt(this.track, r.s, this.tmp);
-    f.pos.copy(fr.p).addScaledVector(fr.r, r.u).addScaledVector(fr.u, HOVER + Math.sin(time * 3 + r.skill * 20) * 0.08);
-    // El morro apunta según el ángulo respecto a la pista
-    f.yaw = Math.atan2(-fr.t.x, -fr.t.z) - r.psi;
-    f.pitch = Math.asin(THREE.MathUtils.clamp(fr.t.y, -1, 1));
-    // Peralte de la pista + inclinación al girar
-    const bank = Math.asin(THREE.MathUtils.clamp(fr.r.y, -1, 1));
-    f.roll = -bank - r.steer * 0.35;
+    const up = fr.u;
+    f.pos.copy(fr.p).addScaledVector(fr.r, r.u).addScaledVector(up, HOVER + r.h + (r.air ? 0 : Math.sin(time * 3 + r.skill * 20) * 0.08));
+    // Orientación completa (vale también boca abajo en los loops): morro girado psi respecto a la pista,
+    // cabeceo en el aire según la velocidad vertical y alabeo al girar
+    const fwd = this.v1.copy(fr.t).multiplyScalar(Math.cos(r.psi)).addScaledVector(fr.r, Math.sin(r.psi)).normalize();
+    const rgt = this.v2.copy(fr.r).multiplyScalar(Math.cos(r.psi)).addScaledVector(fr.t, -Math.sin(r.psi)).normalize();
+    const u2 = this.v3.crossVectors(rgt, fwd).normalize();
+    if (r.air) {
+      const pitch = Math.atan2(r.vy, Math.max(30, r.v)) * 0.7;
+      fwd.applyAxisAngle(rgt, pitch);
+      u2.applyAxisAngle(rgt, pitch);
+    }
+    const lean = -r.steer * 0.35;
+    rgt.applyAxisAngle(fwd, lean);
+    u2.applyAxisAngle(fwd, lean);
+    this.m4.makeBasis(rgt, u2, this.v4.copy(fwd).negate());
+    this.e.setFromRotationMatrix(this.m4, 'YXZ');
+    f.pitch = this.e.x;
+    f.yaw = this.e.y;
+    f.roll = this.e.z;
     f.speed = (r.v + r.padBoost) * SPEED_SHOW;
   }
+
+  private v1 = new THREE.Vector3();
+  private v2 = new THREE.Vector3();
+  private v3 = new THREE.Vector3();
+  private v4 = new THREE.Vector3();
+  private m4 = new THREE.Matrix4();
+  private e = new THREE.Euler();
 
   /**
    * Física arcade: la nave avanza por la pista (s), se desplaza a lo ancho (u) según su ángulo
@@ -785,6 +980,12 @@ export class HoverRace {
         boost = r.energy > 0.5 && Math.abs(kAhead) < 0.0015 && Math.random() < 0.9;
         // Solo el rival más fuerte derrapa, y no en todas las curvas
         brake = r.skill > 0.975 && Math.abs(k) > 0.004 && Math.sin(r.s * 0.01) > 0;
+        // Antes de un salto, turbo para pasar el hueco con margen
+        for (const j of this.track.jumps) {
+          let dj = j.s0 - r.s;
+          if (dj < 0) dj += L;
+          if (dj < 450 && r.energy > 0.05) boost = true;
+        }
       }
       if (boost) target = VMAX * 1.3;
       // «Derrape» (freno): apenas frena, gira más y en las curvas carga un turbo que sale al soltar
@@ -875,6 +1076,52 @@ export class HoverRace {
       // Avance y vueltas
       const prevS = r.s;
       r.s += vt * Math.cos(r.psi) * dt;
+      // Saltos: al pasar el borde de la rampa sale despedida; con gravedad aterriza tras el hueco
+      if (r.fallT > 0) {
+        // Cayendo al vacío: baja y reaparece al otro lado, más lenta
+        r.fallT -= dt;
+        r.vy -= GRAVITY * dt;
+        r.h += r.vy * dt;
+        r.s = prevS + vt * 0.4 * dt;
+        if (r.fallT <= 0) {
+          const j = this.track.jumps.find((q) => prevS >= q.s0 - 5 && prevS <= q.s1 + 5) ?? this.track.jumps[0];
+          r.s = j.s1 + 12;
+          r.h = 0;
+          r.vy = 0;
+          r.air = false;
+          r.v *= 0.6;
+          r.padBoost = 0;
+        }
+      } else {
+        for (const j of this.track.jumps) {
+          if (!r.air && prevS < j.s0 && r.s >= j.s0) {
+            r.air = true;
+            r.h = 0;
+            r.airT = 0;
+            r.vy = vt * Math.sin(KICK);
+            if (r.player) ev.push({ type: 'jump' });
+          }
+        }
+        if (r.air) {
+          r.airT += dt;
+          r.vy -= GRAVITY * dt;
+          r.h += r.vy * dt;
+          if (r.h <= 0) {
+            const over = this.track.jumps.find((q) => r.s > q.s0 && r.s < q.s1);
+            if (over) {
+              // No ha llegado: al vacío
+              r.fallT = 1.1;
+              if (r.player) ev.push({ type: 'fall' });
+            } else {
+              r.air = false;
+              r.h = 0;
+              r.vy = 0;
+              if (r.player) ev.push({ type: 'land', air: r.airT });
+            }
+          }
+        }
+        for (const lp of this.track.loops) if (r.player && prevS < lp.s0 && r.s >= lp.s0) ev.push({ type: 'loop' });
+      }
       for (const pad of this.track.pads) {
         if (prevS < pad.s && r.s >= pad.s && Math.abs(r.u - pad.u) < 3.6) {
           r.padBoost = Math.min(45, r.padBoost + 22);
@@ -902,6 +1149,7 @@ export class HoverRace {
         if (ds < -L / 2) ds += L;
         const du = A.u - B.u;
         const R2 = SHIP_R * 2;
+        if (A.air || B.air || A.fallT > 0 || B.fallT > 0) continue;
         if (Math.abs(ds) < R2 * 1.6 && Math.abs(du) < R2) {
           const over = ((R2 - Math.abs(du)) / 2) * 0.5;
           const dir = du >= 0 ? 1 : -1;
@@ -927,9 +1175,14 @@ export class HoverRace {
   camDir(out: THREE.Vector3) {
     const r = this.me;
     const fr = frameAt(this.track, r.s + 6, this.tmp);
-    const yaw = Math.atan2(-fr.t.x, -fr.t.z) - r.psi * 0.8;
-    const pitch = Math.asin(THREE.MathUtils.clamp(fr.t.y, -1, 1));
-    return out.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+    const a = r.psi * 0.8;
+    return out.copy(fr.t).multiplyScalar(Math.cos(a)).addScaledVector(fr.r, Math.sin(a)).normalize();
+  }
+
+  /** «Arriba» de la cámara: el de la pista (en los loops gira con ella) */
+  camUp(out: THREE.Vector3) {
+    const fr = frameAt(this.track, this.me.s + 4, this.tmp);
+    return out.copy(fr.u);
   }
 
   /** Clasificación actual */
