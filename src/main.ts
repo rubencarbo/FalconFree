@@ -22,7 +22,7 @@ import { Hud, type HealthBar } from './hud';
 import { loadRealMap } from './world/real';
 import { StreamWorld } from './world/stream';
 import { greatCircle } from './world/geo';
-import { HoverRace, SHIP_SCALE, type HoverEvent } from './hover';
+import { CIRCUITS, HoverRace, SHIP_SCALE, type HoverEvent } from './hover';
 import { GameAudio } from './audio';
 import { firebase, countryName, playerCountry } from './firebase';
 import { Room, NetError, type PauseState, formatCode, normalizeCode, MAX_PLAYERS, PLAYER_COLORS, type NetEvent, type PublicRoom, type RoomMeta, type RoomMode, type VoiceChunk } from './net';
@@ -673,6 +673,8 @@ class Game {
       if (this.tiltBackup !== null) this.rig.tilt = this.tiltBackup;
       this.tiltBackup = null;
       document.getElementById('hover-board')?.remove();
+      document.getElementById('hover-end')?.remove();
+      clearTimeout(this.hoverEndTimer);
       document.getElementById('speedlines')?.remove();
       $('hud').classList.remove('hovermode');
       document.body.classList.remove('hovermode');
@@ -821,7 +823,7 @@ class Game {
     this.rings.enabled = false;
     this.rings.respawnAll([]);
     this.powerups.setEnabled(false, []);
-    const hv = new HoverRace(this.scene, this.gen, this.stage.seed, { bots: 5, laps: 3, name: this.pilotName() || 'Tú', level: this.hoverLevel });
+    const hv = new HoverRace(this.scene, this.gen, this.stage.seed, { bots: 5, laps: 3, name: this.pilotName() || 'Tú', level: this.hoverLevel, circuit: this.hoverCircuit });
     this.hover = hv;
     // Lo que estorba en la pista desaparece del escenario
     this.gen.carve = hv.carve;
@@ -853,7 +855,7 @@ class Game {
     this.setScreen('playing');
     // Ambiente de cada carrera: sol (más a menudo) o lluvia
     if (this.settings.weather) this.weather.set(Math.random() < 0.35 ? 'rain' : 'clear');
-    this.hud.split('Rasante GP', 'good');
+    this.hud.split(`Rasante GP · ${hv.circuit.name}`, 'good');
     this.hud.toast('Turbo justo en el «¡YA!» · derrapa (B) en las curvas', 3500);
   }
 
@@ -862,6 +864,47 @@ class Game {
   private brakeLabelBackup = '';
   /** puesto anterior del jugador (para avisar al adelantar) */
   private hoverPos = 0;
+  /** Rasante GP: circuito elegido (índice de CIRCUITS) */
+  private hoverCircuit = Math.min(CIRCUITS.length - 1, Math.max(0, Number(store.get('hoverCircuit') ?? 0) || 0));
+  private hoverEndTimer = 0;
+
+  /** Fin de carrera: repetir, otra pista o seguir en vuelo libre */
+  private showHoverEnd(place: number, time: number) {
+    const hv = this.hover;
+    if (!hv) return;
+    document.getElementById('hover-end')?.remove();
+    const el = document.createElement('div');
+    el.id = 'hover-end';
+    const st = hv.standings();
+    const rows = st.map((r, i) => `<li class="${r.player ? 'me' : ''}"><span>${i + 1}º</span><i style="background:${r.color}"></i>${r.name}<em>${r.finished !== null ? formatTime(r.finished) : '—'}</em></li>`).join('');
+    const next = CIRCUITS[(this.hoverCircuit + 1) % CIRCUITS.length];
+    el.innerHTML = `<div class="he-card"><div class="he-place">${place}º</div><div class="he-sub">${hv.circuit.name} · ${formatTime(time)}</div><ol>${rows}</ol><div class="he-btns"><button type="button" class="secondary" data-a="again">↻ Repetir pista</button><button type="button" class="secondary" data-a="next">➜ Otra pista<small>${next.name}</small></button><button type="button" class="primary" data-a="free">✈ Volar libre</button></div></div>`;
+    el.querySelectorAll<HTMLElement>('[data-a]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const a = b.dataset.a;
+        el.remove();
+        if (a === 'again') this.startHover();
+        else if (a === 'next') {
+          this.hoverCircuit = (this.hoverCircuit + 1) % CIRCUITS.length;
+          store.set('hoverCircuit', String(this.hoverCircuit));
+          this.startHover();
+        } else this.hoverToFree();
+      }),
+    );
+    document.body.append(el);
+  }
+
+  /** Deja la carrera y sigue en vuelo libre: el avión despega desde donde está */
+  private hoverToFree() {
+    const pos = this.flight.pos.clone();
+    const yaw = this.flight.yaw;
+    this.startFree();
+    this.spawnAt(pos.add(new THREE.Vector3(0, 3, 0)), yaw);
+    this.flight.pitch = 0.3;
+    this.flight.frozen = false;
+    this.hud.split('¡Despegue! Vuelo libre', 'good');
+  }
+
   /** Rasante GP: nivel de los rivales (0 fácil · 1 normal · 2 difícil) */
   private hoverLevel = Math.min(2, Math.max(0, Number(store.get('hoverLevel') ?? 1) || 0));
   /** la carrera a ras de suelo ya ha terminado para el jugador */
@@ -906,6 +949,19 @@ class Game {
         this.hud.split('¡Al vacío!', 'bad');
         this.audio.empty();
         this.rig.addShake(1.5);
+      } else if (e.type === 'box') {
+        this.audio.boostRing();
+        this.rig.addShake(0.4);
+        this.hud.toast(e.kind === 'turbo' ? '🎁 ¡Turbo instantáneo!' : e.kind === 'energia' ? '🎁 ¡Turbo al máximo!' : '🎁 ¡Supertiro! Disparos dobles 6 s', 1400);
+      } else if (e.type === 'bump') {
+        this.audio.empty();
+        this.rig.addShake(1.2);
+        this.hud.toast('💥 ¡Barrera!', 900);
+      } else if (e.type === 'recharge') {
+        this.audio.reload();
+        this.hud.toast('⚡ Recargando turbo', 1000);
+      } else if (e.type === 'narrow') {
+        this.hud.toast('⚠ ¡Embudo! La pista se estrecha', 1300);
       } else if (e.type === 'shot') {
         this.audio.shot();
         if (e.hit) {
@@ -930,6 +986,8 @@ class Game {
         this.hud.split(`${e.place}º · ${formatTime(e.time)}`, e.place === 1 ? 'good' : 'bad');
         this.audio.gate(true);
         if (e.place <= 3) this.earn([0, 600, 350, 200][e.place]);
+        clearTimeout(this.hoverEndTimer);
+        this.hoverEndTimer = window.setTimeout(() => this.showHoverEnd(e.place, e.time), 2200);
       }
     }
     // Adelantamientos: aviso y un poco de turbo de premio
@@ -6977,7 +7035,11 @@ class Game {
     if (mode === 'war') this.renderWarList();
     show('pf-daily', mode === 'daily');
     show('pf-level', mode === 'hover');
-    if (mode === 'hover') this.renderHoverLevel();
+    show('pf-circuit', mode === 'hover');
+    if (mode === 'hover') {
+      this.renderHoverLevel();
+      this.renderCircuits();
+    }
     if (mode === 'daily') {
       const d = dailyChallenge();
       $('pf-desc').textContent = `${dayLabel()}: el mismo circuito de ${d.def.gates} hitos para todos. Vuélalo de día o de noche; cada versión tiene su propia clasificación.`;
@@ -7054,6 +7116,34 @@ class Game {
       }
     }
     $('war-list').replaceChildren(...items);
+  }
+
+  private renderCircuits() {
+    $('circuit-list').replaceChildren(
+      ...CIRCUITS.map((c, i) => {
+        const b = document.createElement('button');
+        b.className = `stage-card${i === this.hoverCircuit ? ' active' : ''}`;
+        const sw = document.createElement('span');
+        sw.className = 'swatch';
+        const th = c.theme;
+        const rgb = (a: number[]) => `rgb(${a.join(',')})`;
+        const w = (a: number[]) => `rgb(${a.map((v) => Math.round(v * 255)).join(',')})`;
+        sw.style.background = `linear-gradient(90deg, ${w(th.wall)} 0 12%, ${rgb(th.kerbA)} 12% 20%, ${rgb(th.road)} 20% 46%, ${rgb(th.line)} 46% 54%, ${rgb(th.road)} 54% 80%, ${rgb(th.kerbA)} 80% 88%, ${w(th.wall)} 88%)`;
+        const txt = document.createElement('span');
+        const t = document.createElement('b');
+        t.textContent = c.name;
+        const d = document.createElement('small');
+        d.textContent = c.desc;
+        txt.append(t, d);
+        b.append(sw, txt);
+        b.addEventListener('click', () => {
+          this.hoverCircuit = i;
+          store.set('hoverCircuit', String(i));
+          this.renderCircuits();
+        });
+        return b;
+      }),
+    );
   }
 
   private renderHoverLevel() {

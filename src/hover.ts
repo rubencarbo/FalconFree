@@ -49,6 +49,113 @@ export const SHIP_SCALE = 0.2;
 /** Radio de choque entre naves (m) */
 const SHIP_R = 1.3;
 
+/** Colores de un circuito (asfalto, líneas y bandas en 0..255; muros en 0..1) */
+export interface TrackTheme {
+  road: number[];
+  line: number[];
+  kerbA: number[];
+  kerbB: number[];
+  wall: number[];
+  wallTop: number[];
+}
+
+/** Circuito de Rasante GP: trazado, colores y elementos (loops, saltos, estrechamientos y sorpresas) */
+export interface Circuit {
+  id: string;
+  name: string;
+  desc: string;
+  /** puntas de la estrella del trazado, tamaño y lo variadas que son (más = más curvas distintas) */
+  shape: { n: number; size: number; notch: number; min: number; spread: number };
+  loops: number;
+  jumps: number;
+  narrows: number;
+  boxes: number;
+  barriers: number;
+  recharge: boolean;
+  theme: TrackTheme;
+}
+
+export const CIRCUITS: Circuit[] = [
+  {
+    id: 'gp',
+    name: 'Gran Premio',
+    desc: 'El clásico: un loop, dos saltos y un embudo',
+    shape: { n: 13, size: 1, notch: 0.6, min: 0.78, spread: 0.45 },
+    loops: 1,
+    jumps: 2,
+    narrows: 1,
+    boxes: 2,
+    barriers: 0,
+    recharge: true,
+    theme: { road: [70, 76, 88], line: [225, 225, 215], kerbA: [214, 50, 60], kerbB: [240, 240, 240], wall: [0.12, 0.5, 0.46], wallTop: [0.55, 0.95, 0.85] },
+  },
+  {
+    id: 'serpentina',
+    name: 'Serpentina',
+    desc: 'Curvas enlazadas, dos embudos y una barrera móvil',
+    shape: { n: 17, size: 1.05, notch: 0.66, min: 0.8, spread: 0.36 },
+    loops: 0,
+    jumps: 1,
+    narrows: 2,
+    boxes: 2,
+    barriers: 1,
+    recharge: true,
+    theme: { road: [62, 52, 82], line: [255, 214, 80], kerbA: [255, 196, 40], kerbB: [40, 30, 60], wall: [0.55, 0.16, 0.5], wallTop: [1, 0.55, 0.9] },
+  },
+  {
+    id: 'saltos',
+    name: 'Los Saltos',
+    desc: 'Rectas larguísimas y tres saltos al vacío',
+    shape: { n: 9, size: 1.1, notch: 0.68, min: 0.85, spread: 0.3 },
+    loops: 0,
+    jumps: 3,
+    narrows: 1,
+    boxes: 3,
+    barriers: 0,
+    recharge: false,
+    theme: { road: [120, 98, 72], line: [255, 255, 255], kerbA: [40, 110, 230], kerbB: [250, 250, 250], wall: [0.85, 0.42, 0.12], wallTop: [1, 0.8, 0.45] },
+  },
+  {
+    id: 'rizo',
+    name: 'Doble Rizo',
+    desc: 'Dos loops y un salto: la cámara da la vuelta',
+    shape: { n: 11, size: 1.15, notch: 0.65, min: 0.8, spread: 0.4 },
+    loops: 2,
+    jumps: 1,
+    narrows: 1,
+    boxes: 2,
+    barriers: 0,
+    recharge: true,
+    theme: { road: [46, 66, 104], line: [200, 240, 255], kerbA: [250, 250, 250], kerbB: [30, 160, 230], wall: [0.1, 0.42, 0.75], wallTop: [0.6, 0.9, 1] },
+  },
+  {
+    id: 'embudo',
+    name: 'El Embudo',
+    desc: 'Tres estrechamientos y barreras que cruzan la pista',
+    shape: { n: 12, size: 1, notch: 0.62, min: 0.8, spread: 0.42 },
+    loops: 1,
+    jumps: 1,
+    narrows: 3,
+    boxes: 2,
+    barriers: 2,
+    recharge: true,
+    theme: { road: [40, 52, 44], line: [255, 150, 40], kerbA: [255, 120, 20], kerbB: [20, 20, 20], wall: [0.3, 0.6, 0.1], wallTop: [0.8, 1, 0.4] },
+  },
+  {
+    id: 'neon',
+    name: 'Neón',
+    desc: 'Asfalto negro y líneas de neón, con loop, saltos y sorpresas',
+    shape: { n: 14, size: 1, notch: 0.62, min: 0.78, spread: 0.45 },
+    loops: 1,
+    jumps: 2,
+    narrows: 1,
+    boxes: 3,
+    barriers: 1,
+    recharge: true,
+    theme: { road: [24, 24, 32], line: [60, 255, 240], kerbA: [255, 40, 200], kerbB: [30, 30, 40], wall: [0.6, 0.1, 0.55], wallTop: [0.3, 1, 0.95] },
+  },
+];
+
 export interface HoverTrack {
   length: number;
   n: number;
@@ -65,6 +172,17 @@ export interface HoverTrack {
   jumps: { s0: number; s1: number }[];
   /** loops: principio y fin (s) */
   loops: { s0: number; s1: number }[];
+  /** medio ancho de la pista en cada muestra (más estrecho en los embudos) */
+  half: Float32Array;
+  /** embudos (s0..s1, ya estrechos entre a y b) */
+  narrows: { s0: number; s1: number }[];
+  /** filas de cajas sorpresa */
+  boxes: { s: number; u: number }[];
+  /** franja de recarga del turbo (como el foso de F-Zero): de s0 a s1, en un lado */
+  recharge: { s0: number; s1: number; side: number } | null;
+  /** barreras que cruzan la pista de lado a lado */
+  barriers: { s: number; amp: number; ph: number; w: number }[];
+  theme: TrackTheme;
 }
 
 /** Radio de los loops (m) y gravedad de los saltos (m/s², más fuerte que la real para que sean ágiles) */
@@ -121,6 +239,10 @@ export interface Racer {
   dmg: number;
   /** espera hasta el siguiente disparo (s) */
   gunCd: number;
+  /** supertiro de una caja sorpresa: disparos dobles mientras dure (s) */
+  superT: number;
+  /** ya ha avisado de la franja de recarga en esta pasada */
+  inPit: boolean;
 }
 
 export type HoverEvent =
@@ -134,7 +256,11 @@ export type HoverEvent =
   | { type: 'land'; air: number }
   | { type: 'fall' }
   | { type: 'loop' }
-  | { type: 'shot'; hit: boolean; at: THREE.Vector3 };
+  | { type: 'shot'; hit: boolean; at: THREE.Vector3 }
+  | { type: 'box'; kind: 'turbo' | 'energia' | 'supertiro' }
+  | { type: 'bump' }
+  | { type: 'recharge' }
+  | { type: 'narrow' };
 
 const RIVALS: { name: string; color: number; body: number; variant: PlaneVariant }[] = [
   { name: 'Vespa', color: 0xffd040, body: 0x2a2e36, variant: 'falcon' },
@@ -211,16 +337,16 @@ function enforceRadius(P: THREE.Vector3[], minR: number): THREE.Vector3[] {
   return resample(Q);
 }
 
-export function buildTrack(gen: CityGen, seed: number): HoverTrack {
+export function buildTrack(gen: CityGen, seed: number, c: Circuit = CIRCUITS[0]): HoverTrack {
   const rand = mulberry32(seed * 7919 + 17);
   // Bucle con forma de estrella irregular alrededor del origen (nunca se cruza consigo mismo)
-  const N = 13;
-  const base = gen.isReal ? 950 : 1150;
+  const N = c.shape.n;
+  const base = (gen.isReal ? 950 : 1150) * c.shape.size;
   const pts: THREE.Vector3[] = [];
   for (let i = 0; i < N; i++) {
     const a = (i / N) * Math.PI * 2 + (rand() - 0.5) * 0.28;
     // Radios variados: rectas largas, curvas abiertas y alguna más cerrada para derrapar (sin horquillas)
-    const r = base * (i % 4 === 2 ? 0.6 + rand() * 0.15 : 0.78 + rand() * 0.45);
+    const r = base * (i % 4 === 2 ? c.shape.notch + rand() * 0.15 : c.shape.min + rand() * c.shape.spread);
     pts.push(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r));
   }
   // Trazado fluido: se suaviza hasta que ninguna curva baje del radio mínimo (todas tomables sin ayuda)
@@ -304,13 +430,18 @@ export function buildTrack(gen: CityGen, seed: number): HoverTrack {
   // (tirabuzón) para que la salida no choque con la entrada; luego una ese suave vuelve al trazado
   let kind: number[] = P.map(() => 0);
   const loopFrames = new Map<number, THREE.Vector3>();
-  {
+  const loopRanges = c.loops >= 2 ? [[0.18, 0.48], [0.55, 0.88]] : c.loops === 1 ? [[0.25, 0.8]] : [];
+  for (const [r0, r1] of loopRanges) {
+    const nn = P.length;
     const kk = flatK(P);
     const span = 110;
-    // El tramo más recto entre el 25 % y el 80 % de la vuelta
+    // El tramo más recto de su parte de la vuelta (sin pisar otro loop)
     let a = -1;
     let best = Infinity;
-    for (let i = Math.floor(n * 0.25); i < Math.floor(n * 0.8) - span; i += 2) {
+    for (let i = Math.floor(nn * r0); i < Math.floor(nn * r1) - span; i += 2) {
+      let busy = false;
+      for (let d = -40; d <= span + 40 && !busy; d++) if (kind[(i + d + nn) % nn] !== 0) busy = true;
+      if (busy) continue;
       const m = maxK(kk, i, span);
       if (m < best) {
         best = m;
@@ -340,14 +471,42 @@ export function buildTrack(gen: CityGen, seed: number): HoverTrack {
       const head = P.slice(0, a);
       const tail = P.slice(a + span);
       const newP = [...head, ...loopPts, ...trans, ...tail];
-      kind = newP.map((_, i) => (i >= head.length && i < head.length + m ? 1 : 0));
+      kind = [...kind.slice(0, a), ...loopPts.map(() => 1), ...trans.map(() => 0), ...kind.slice(a + span)];
       for (let j = 0; j < m; j++) loopFrames.set(head.length + j, R0);
       P.splice(0, P.length, ...newP);
     }
   }
   n = P.length;
+  // Las uniones de los loops con el trazado pueden dejar un codo: se suaviza solo ahí (sin tocar el loop)
+  for (let it = 0; it < 80; it++) {
+    const kk = flatCurv(P);
+    let bad = false;
+    for (let i = 0; i < n; i++) {
+      if (Math.abs(kk[i]) < 1 / (TRACK.minRadius * 0.95)) continue;
+      let nearLoop = false;
+      for (let d = -8; d <= 8 && !nearLoop; d++) if (kind[(i + d + n) % n] === 1) nearLoop = true;
+      if (nearLoop) continue;
+      bad = true;
+      for (let d = -10; d <= 10; d++) {
+        const q = (i + d + n) % n;
+        let ok = true;
+        for (let e = -5; e <= 5 && ok; e++) if (kind[(q + e + n) % n] === 1) ok = false;
+        if (!ok) continue;
+        let ax = 0;
+        let az = 0;
+        for (let e = -4; e <= 4; e++) {
+          ax += P[(q + e + n) % n].x;
+          az += P[(q + e + n) % n].z;
+        }
+        P[q].x += (ax / 9 - P[q].x) * 0.5;
+        P[q].z += (az / 9 - P[q].z) * 0.5;
+      }
+    }
+    if (!bad) break;
+  }
   // ---- Saltos: rampa con chevrones, hueco sin pista y aterrizaje, en rectas lejos de la salida y del loop
   const jumps: { s0: number; s1: number }[] = [];
+  const nJumps = c.jumps;
   {
     const kk = flatK(P);
     const gapN = Math.round(GAP / DS);
@@ -361,10 +520,10 @@ export function buildTrack(gen: CityGen, seed: number): HoverTrack {
     for (let i = 200; i < n - need - 60; i += 3) if (free(i)) cands.push({ i, m: maxK(kk, i - 15, need) });
     cands.sort((x, y) => x.m - y.m);
     const chosen: number[] = [];
-    for (const c of cands) {
-      if (chosen.length >= 2 || c.m > 1 / 400) break;
-      if (chosen.some((q) => Math.abs(q - c.i) < 250)) continue;
-      chosen.push(c.i);
+    for (const cd of cands) {
+      if (chosen.length >= nJumps || cd.m > 1 / 400) break;
+      if (chosen.some((q) => Math.abs(q - cd.i) < 220)) continue;
+      chosen.push(cd.i);
     }
     for (const i of chosen.sort((x, y) => x - y)) {
       // Loma alrededor del salto (más vacío bajo el hueco) y rampa de 60 m antes del borde
@@ -427,18 +586,77 @@ export function buildTrack(gen: CityGen, seed: number): HoverTrack {
     right.set([rb.x, rb.y, rb.z], i * 3);
     up.set([ub.x, ub.y, ub.z], i * 3);
   }
-  // Placas de turbo en las rectas (lejos de loops y saltos)
+  // Zonas ocupadas (para no amontonar elementos): loops, saltos con su rampa y la salida
+  const used = new Uint8Array(n);
+  const mark = (i0: number, i1: number) => {
+    for (let i = i0; i <= i1; i++) used[(i + n) % n] = 1;
+  };
+  for (let i = 0; i < n; i++) if (kind[i] !== 0) mark(i - 30, i + 30);
+  for (const j of jumps) mark(j.s0 / DS - 40, j.s1 / DS + 25);
+  mark(-20, 30);
+  const freeAt = (i0: number, len: number, kmax: number) => {
+    for (let d = 0; d <= len; d++) {
+      const q = (i0 + d + n) % n;
+      if (used[q] || Math.abs(k[q]) > kmax) return false;
+    }
+    return true;
+  };
+  // Franja de recarga en la recta de salida (el foso de F-Zero)
+  let recharge: HoverTrack['recharge'] = null;
+  if (c.recharge && freeAt(32, 45, 1 / 350)) {
+    recharge = { s0: 32 * DS, s1: 77 * DS, side: rand() < 0.5 ? -1 : 1 };
+    mark(28, 80);
+  }
+  // Embudos: la pista se estrecha a algo más de la mitad durante unos 240 m
+  const half = new Float32Array(n).fill(TRACK.w / 2);
+  const narrows: { s0: number; s1: number }[] = [];
+  for (let tries = 0; tries < 400 && narrows.length < c.narrows; tries++) {
+    const i0 = 60 + Math.floor(rand() * (n - 200));
+    const len = 95;
+    if (!freeAt(i0 - 5, len + 10, 1 / 420)) continue;
+    for (let d = 0; d <= len; d++) {
+      const t = Math.min(1, d / 18, (len - d) / 18);
+      const sm = t * t * (3 - 2 * t);
+      half[(i0 + d) % n] = TRACK.w / 2 - sm * TRACK.w * 0.21;
+    }
+    narrows.push({ s0: i0 * DS, s1: (i0 + len) * DS });
+    mark(i0 - 25, i0 + len + 25);
+  }
+  // Barreras que cruzan la pista
+  const barriers: HoverTrack['barriers'] = [];
+  for (let tries = 0; tries < 300 && barriers.length < c.barriers; tries++) {
+    const i0 = 80 + Math.floor(rand() * (n - 200));
+    if (!freeAt(i0 - 40, 70, 1 / 380)) continue;
+    barriers.push({ s: i0 * DS, amp: TRACK.w / 2 - 6, ph: rand() * Math.PI * 2, w: 8 });
+    mark(i0 - 45, i0 + 30);
+  }
+  // Cajas sorpresa: filas de tres a lo ancho
+  const boxes: { s: number; u: number }[] = [];
+  let rows = 0;
+  for (let tries = 0; tries < 300 && rows < c.boxes; tries++) {
+    const i0 = 60 + Math.floor(rand() * (n - 160));
+    if (!freeAt(i0 - 20, 40, 1 / 300)) continue;
+    for (const u of [-TRACK.w / 4, 0, TRACK.w / 4]) boxes.push({ s: i0 * DS, u });
+    rows++;
+    mark(i0 - 30, i0 + 30);
+  }
+  // Placas de turbo en las rectas (lejos de loops, saltos y lo demás)
   const pads: { s: number; u: number }[] = [];
   for (let i = 60; i < n - 30; i += 70 + Math.floor(rand() * 40)) {
     let straight = true;
-    for (let d = -10; d <= 25; d++) if (Math.abs(k[(i + d) % n]) > 0.0035 || kind[(i + d) % n] !== 0) straight = false;
+    for (let d = -10; d <= 25; d++) if (Math.abs(k[(i + d) % n]) > 0.0035 || kind[(i + d) % n] !== 0 || used[(i + d) % n]) straight = false;
     if (jumps.some((j) => Math.abs(j.s0 - i * DS) < 140)) straight = false;
     if (straight) pads.push({ s: i * DS, u: [-TRACK.w / 4, 0, TRACK.w / 4][Math.floor(rand() * 3)] });
   }
   const loops: { s0: number; s1: number }[] = [];
-  const li = kind.indexOf(1);
-  if (li >= 0) loops.push({ s0: li * DS, s1: (li + kind.filter((x) => x === 1).length) * DS });
-  return { length: n * DS, n, pos, tan, right, up, k, pads, kind: Uint8Array.from(kind), jumps, loops };
+  for (let i = 0; i < n; i++) {
+    if (kind[i] === 1 && kind[(i - 1 + n) % n] !== 1) {
+      let j = i;
+      while (kind[j % n] === 1) j++;
+      loops.push({ s0: i * DS, s1: j * DS });
+    }
+  }
+  return { length: n * DS, n, pos, tan, right, up, k, pads, kind: Uint8Array.from(kind), jumps, loops, half, narrows, boxes, recharge, barriers, theme: c.theme };
 }
 
 /** Punto, tangente, derecha y arriba de la pista en la distancia s (interpolado) */
@@ -455,6 +673,12 @@ export function frameAt(t: HoverTrack, s: number, out: { p: THREE.Vector3; t: TH
   lerp(t.right, out.r).normalize();
   lerp(t.up, out.u).normalize();
   return out;
+}
+
+/** Medio ancho de la pista en s */
+export function halfAt(t: HoverTrack, s: number) {
+  const L = t.length;
+  return t.half[Math.floor((((s % L) + L) % L) / DS) % t.n];
 }
 
 function curvAt(t: HoverTrack, s: number) {
@@ -493,7 +717,7 @@ export function makeCarver(t: HoverTrack): (b: Box) => boolean {
 }
 
 // ---------------------------------------------------------------- Texturas
-function roadTexture() {
+function roadTexture(th: TrackTheme) {
   const W = 128;
   const H = 64;
   const d = new Uint8Array(W * H * 4);
@@ -501,14 +725,14 @@ function roadTexture() {
     for (let x = 0; x < W; x++) {
       const o = (y * W + x) * 4;
       const u = x / W;
-      let c = [70, 76, 88];
+      let c = th.road.slice();
       const n = ((x * 73856093) ^ (y * 19349663)) & 7;
       c = c.map((v) => v + n - 3);
       // Bandas rojas y blancas estrechas en los bordes (1,7 m) y la línea blanca de borde
-      if (u < 0.047 || u > 0.953) c = y < H / 2 ? [214, 50, 60] : [240, 240, 240];
-      else if (u < 0.063 || u > 0.937) c = [235, 235, 235];
+      if (u < 0.047 || u > 0.953) c = y < H / 2 ? th.kerbA : th.kerbB;
+      else if (u < 0.063 || u > 0.937) c = th.line;
       // Líneas de carril discontinuas y flechas de dirección
-      else if ((Math.abs(u - 0.375) < 0.016 || Math.abs(u - 0.625) < 0.016) && y % 32 < 18) c = [225, 225, 215];
+      else if ((Math.abs(u - 0.375) < 0.016 || Math.abs(u - 0.625) < 0.016) && y % 32 < 18) c = th.line;
       d.set([c[0], c[1], c[2], 255], o);
     }
   const t = new THREE.DataTexture(d, W, H, THREE.RGBAFormat);
@@ -519,6 +743,55 @@ function roadTexture() {
   t.generateMipmaps = true;
   // Vista casi rasante: sin anisotropía las bandas se emborronan a gris
   t.anisotropy = 8;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Caja sorpresa: «?» blanco sobre degradado de colores */
+function boxTexture() {
+  const S = 16;
+  const q = ['................', '.....######.....', '....##....##....', '....##....##....', '..........##....', '.........##.....', '........##......', '.......##.......', '.......##.......', '................', '.......##.......', '.......##.......', '................', '................', '................', '................'];
+  const d = new Uint8Array(S * S * 4);
+  for (let y = 0; y < S; y++)
+    for (let x = 0; x < S; x++) {
+      const on = q[S - 1 - y][x] === '#';
+      const edge = x === 0 || y === 0 || x === S - 1 || y === S - 1;
+      const hue = (x + y) / (2 * S);
+      const c = new THREE.Color().setHSL(0.75 - hue * 0.6, 0.9, 0.55);
+      d.set(on ? [255, 255, 255, 255] : edge ? [255, 240, 120, 255] : [c.r * 255, c.g * 255, c.b * 255, 255], (y * S + x) * 4);
+    }
+  const t = new THREE.DataTexture(d, S, S, THREE.RGBAFormat);
+  t.magFilter = THREE.NearestFilter;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Barrera: rayas amarillas y negras */
+function hazardTexture() {
+  const W = 32;
+  const H = 8;
+  const d = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) d.set(Math.floor((x + y) / 4) % 2 ? [20, 20, 24, 255] : [255, 200, 20, 255], (y * W + x) * 4);
+  const t = new THREE.DataTexture(d, W, H, THREE.RGBAFormat);
+  t.magFilter = THREE.NearestFilter;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Franja de recarga: flechas verdes brillantes */
+function rechargeTexture() {
+  const S = 16;
+  const d = new Uint8Array(S * S * 4);
+  for (let y = 0; y < S; y++)
+    for (let x = 0; x < S; x++) {
+      const v = (y / S + Math.abs(x / S - 0.5) * 0.6) % 1;
+      d.set(v < 0.35 ? [120, 255, 140, 255] : [20, 120, 60, 200], (y * S + x) * 4);
+    }
+  const t = new THREE.DataTexture(d, S, S, THREE.RGBAFormat);
+  t.magFilter = THREE.NearestFilter;
   t.colorSpace = THREE.SRGBColorSpace;
   t.needsUpdate = true;
   return t;
@@ -573,11 +846,12 @@ function trackMesh(t: HoverTrack, gen: CityGen) {
   const rp: number[] = [];
   const ruv: number[] = [];
   const ri: number[] = [];
+  const H = (i: number) => t.half[i % n];
   for (let i = 0; i <= n; i++) {
     const p = P(i);
     const r = R(i);
-    const a = p.clone().addScaledVector(r, -hw);
-    const b = p.clone().addScaledVector(r, hw);
+    const a = p.clone().addScaledVector(r, -H(i));
+    const b = p.clone().addScaledVector(r, H(i));
     rp.push(a.x, a.y, a.z, b.x, b.y, b.z);
     const v = (i * DS) / 24;
     ruv.push(0, v, 1, v);
@@ -592,7 +866,7 @@ function trackMesh(t: HoverTrack, gen: CityGen) {
   rg.setAttribute('uv', new THREE.Float32BufferAttribute(ruv, 2));
   rg.setIndex(ri);
   rg.computeVertexNormals();
-  const road = new THREE.Mesh(rg, new THREE.MeshLambertMaterial({ map: roadTexture() }));
+  const road = new THREE.Mesh(rg, new THREE.MeshLambertMaterial({ map: roadTexture(t.theme) }));
   group.add(road);
   // Muros (verde azulado con canto claro) y canto inferior de la plataforma
   const wp: number[] = [];
@@ -614,25 +888,28 @@ function trackMesh(t: HoverTrack, gen: CityGen) {
     const u0 = U(i);
     const u1 = U(i + 1);
     const stripe = Math.floor(i / 3) % 2 === 0;
+    // En los embudos el muro va a rayas amarillas y negras
+    const narrow = H(i) < hw - 0.5;
     for (const side of [-1, 1]) {
-      const e0 = p0.clone().addScaledVector(r0, side * hw);
-      const e1 = p1.clone().addScaledVector(r1, side * hw);
+      const e0 = p0.clone().addScaledVector(r0, side * H(i));
+      const e1 = p1.clone().addScaledVector(r1, side * H(i + 1));
       const t0 = e0.clone().addScaledVector(u0, wallH);
       const t1 = e1.clone().addScaledVector(u1, wallH);
       const m0 = e0.clone().addScaledVector(u0, wallH * 0.72);
       const m1 = e1.clone().addScaledVector(u1, wallH * 0.72);
-      const teal = stripe ? [0.12, 0.5, 0.46] : [0.1, 0.44, 0.4];
+      const wc0 = t.theme.wall;
+      const teal = narrow ? (Math.floor(i / 2) % 2 ? [1, 0.82, 0.1] : [0.08, 0.08, 0.1]) : stripe ? wc0 : wc0.map((v) => v * 0.86);
       quad(e0, e1, m1, m0, teal);
-      quad(m0, m1, t1, t0, [0.55, 0.95, 0.85]);
+      quad(m0, m1, t1, t0, t.theme.wallTop);
       // Canto de la plataforma
       const b0 = e0.clone().addScaledVector(u0, -thick);
       const b1 = e1.clone().addScaledVector(u1, -thick);
       quad(b0, b1, e1, e0, [0.22, 0.24, 0.28]);
     }
-    const l0 = p0.clone().addScaledVector(r0, -hw).addScaledVector(u0, -thick);
-    const l1 = p1.clone().addScaledVector(r1, -hw).addScaledVector(u1, -thick);
-    const q0 = p0.clone().addScaledVector(r0, hw).addScaledVector(u0, -thick);
-    const q1 = p1.clone().addScaledVector(r1, hw).addScaledVector(u1, -thick);
+    const l0 = p0.clone().addScaledVector(r0, -H(i)).addScaledVector(u0, -thick);
+    const l1 = p1.clone().addScaledVector(r1, -H(i + 1)).addScaledVector(u1, -thick);
+    const q0 = p0.clone().addScaledVector(r0, H(i)).addScaledVector(u0, -thick);
+    const q1 = p1.clone().addScaledVector(r1, H(i + 1)).addScaledVector(u1, -thick);
     quad(l0, q0, q1, l1, [0.16, 0.17, 0.2]);
   }
   const wg = new THREE.BufferGeometry();
@@ -905,13 +1182,16 @@ export class HoverRace {
     private scene: THREE.Scene,
     gen: CityGen,
     seed: number,
-    opts: { bots: number; laps: number; name: string; level?: number },
+    opts: { bots: number; laps: number; name: string; level?: number; circuit?: number },
   ) {
     this.laps = opts.laps;
     const skill0 = opts.level == null ? RIVAL.skill0 : LEVEL_SKILL[opts.level] ?? RIVAL.skill0;
-    this.track = buildTrack(gen, seed);
+    const ci = opts.circuit ?? 0;
+    this.circuit = CIRCUITS[ci % CIRCUITS.length];
+    this.track = buildTrack(gen, seed + ci * 977, this.circuit);
     this.carve = makeCarver(this.track);
     this.group.add(trackMesh(this.track, gen));
+    this.buildElements();
     this.sky = new HoverSky(this.track, seed, gen.stage.sun.dir);
     this.group.add(this.sky.group);
     scene.add(this.group);
@@ -952,6 +1232,8 @@ export class HoverRace {
         wallT: 0,
         dmg: 0,
         gunCd: 0,
+        superT: 0,
+        inPit: false,
       };
       r.shadow = new THREE.Mesh(this.shadowGeo, this.shadowMat);
       r.shadow.renderOrder = 1;
@@ -1035,9 +1317,11 @@ export class HoverRace {
     if (this.started) this.time += dt;
     const me = this.me;
     const L = this.track.length;
-    const lim = TRACK.w / 2 - SHIP_R - 0.6;
+    const limAt = (s: number) => halfAt(this.track, s) - SHIP_R - 0.6;
     for (const r of this.racers) {
       const k = curvAt(this.track, r.s);
+      // Ancho disponible aquí (en los embudos, menos)
+      const lim = limAt(r.s);
       let steer = 0;
       let boost = false;
       let brake = false;
@@ -1064,7 +1348,7 @@ export class HoverRace {
             if (ds > L / 2) ds -= L;
             if (ds < 4 || ds > bd) continue;
             const aimU = r.u + ds * Math.tan(r.psi);
-            if (Math.abs(o.u - aimU) < 4 + ds * 0.04) {
+            if (Math.abs(o.u - aimU) < (r.superT > 0 ? 7 : 4) + ds * 0.04) {
               best = o;
               bd = ds;
             }
@@ -1072,7 +1356,7 @@ export class HoverRace {
           const from = f.pos.clone();
           const at = best?.fl ? best.fl.pos.clone() : frameAt(this.track, r.s + 160, this.tmp).p.clone().addScaledVector(this.tmp.r, r.u + 160 * Math.tan(r.psi)).addScaledVector(this.tmp.u, HOVER);
           if (best) {
-            best.dmg = Math.min(0.75, best.dmg + 0.12);
+            best.dmg = Math.min(0.75, best.dmg + (r.superT > 0 ? 0.25 : 0.12));
             best.psi += (Math.random() - 0.5) * 0.03;
           }
           this.beam(from, at);
@@ -1098,7 +1382,18 @@ export class HoverRace {
           if (dp < 0) dp += L;
           if (dp > 20 && dp < 220) want = pad.u;
         }
-        want = THREE.MathUtils.clamp(want, -lim, lim);
+        // Los rivales ven venir los embudos y las barreras
+        let limA = lim;
+        for (let d = 20; d <= 200; d += 20) limA = Math.min(limA, limAt(r.s + d));
+        for (const b of this.track.barriers) {
+          let db = b.s - r.s;
+          if (db < 0) db += L;
+          if (db < 160) {
+            const bu = this.barrierU(b);
+            if (Math.abs(want - bu) < b.w / 2 + 3) want = bu + (want >= bu ? 1 : -1) * (b.w / 2 + 3.5);
+          }
+        }
+        want = THREE.MathUtils.clamp(want, -limA + 0.5, limA - 0.5);
         // Control como el del jugador: rumbo hacia su carril y giro para seguir la curva
         const vtA = r.v + r.padBoost;
         const psiWant = THREE.MathUtils.clamp((want - r.u) * 0.014, -0.2, 0.2);
@@ -1253,6 +1548,45 @@ export class HoverRace {
         }
         for (const lp of this.track.loops) if (r.player && prevS < lp.s0 && r.s >= lp.s0) ev.push({ type: 'loop' });
       }
+      r.superT = Math.max(0, r.superT - dt);
+      // Cajas sorpresa: premio al azar (los rivales, siempre turbo)
+      this.track.boxes.forEach((b, bi) => {
+        const bm = this.boxMeshes[bi];
+        if (!bm || bm.t > 0 || r.fallT > 0) return;
+        if (prevS < b.s && r.s >= b.s && Math.abs(r.u - b.u) < 3.2 && r.h < 4) {
+          bm.t = 5;
+          bm.m.visible = false;
+          if (r.player) {
+            const roll = Math.random();
+            const kind = roll < 0.4 ? 'turbo' : roll < 0.7 ? 'energia' : 'supertiro';
+            if (kind === 'turbo') r.padBoost = Math.min(60, r.padBoost + 40);
+            else if (kind === 'energia') r.energy = 1;
+            else r.superT = 6;
+            ev.push({ type: 'box', kind });
+          } else r.padBoost = Math.min(45, r.padBoost + 20);
+        }
+      });
+      // Franja de recarga: el turbo se llena mientras se va por encima
+      const rc = this.track.recharge;
+      if (rc) {
+        const on = r.s > rc.s0 && r.s < rc.s1 && r.u * rc.side > halfAt(this.track, r.s) - 11 && !r.air;
+        if (on) {
+          r.energy = Math.min(1, r.energy + dt * 0.55);
+          if (r.player && !r.inPit) ev.push({ type: 'recharge' });
+        }
+        r.inPit = on;
+      }
+      // Barreras móviles: chocar frena y desvía (no destruye)
+      for (const b of this.track.barriers) {
+        if (prevS < b.s && r.s >= b.s && !r.air && Math.abs(r.u - this.barrierU(b)) < b.w / 2 + SHIP_R) {
+          r.v *= 0.82;
+          r.padBoost = 0;
+          r.psi = (r.u >= this.barrierU(b) ? 1 : -1) * 0.12;
+          if (r.player) ev.push({ type: 'bump' });
+        }
+      }
+      // Aviso al entrar en un embudo
+      if (r.player) for (const nw of this.track.narrows) if (prevS < nw.s0 - 120 && r.s >= nw.s0 - 120) ev.push({ type: 'narrow' });
       for (const pad of this.track.pads) {
         if (prevS < pad.s && r.s >= pad.s && Math.abs(r.u - pad.u) < 3.6) {
           r.padBoost = Math.min(45, r.padBoost + 22);
@@ -1284,12 +1618,27 @@ export class HoverRace {
         if (Math.abs(ds) < R2 * 1.6 && Math.abs(du) < R2) {
           const over = ((R2 - Math.abs(du)) / 2) * 0.5;
           const dir = du >= 0 ? 1 : -1;
-          A.u = THREE.MathUtils.clamp(A.u + over * dir, -lim, lim);
-          B.u = THREE.MathUtils.clamp(B.u - over * dir, -lim, lim);
+          A.u = THREE.MathUtils.clamp(A.u + over * dir, -limAt(A.s), limAt(A.s));
+          B.u = THREE.MathUtils.clamp(B.u - over * dir, -limAt(B.s), limAt(B.s));
           A.psi += dir * 0.015;
           B.psi -= dir * 0.015;
         }
       }
+    // Barreras móviles y cajas que reaparecen
+    this.track.barriers.forEach((b, i) => {
+      const m = this.barrierMeshes[i];
+      if (!m) return;
+      frameAt(this.track, b.s, this.tmp);
+      m.position.copy(this.tmp.p).addScaledVector(this.tmp.r, this.barrierU(b)).addScaledVector(this.tmp.u, 1.4);
+    });
+    for (const bm of this.boxMeshes) {
+      if (bm.t > 0) {
+        bm.t -= dt;
+        if (bm.t <= 0) bm.m.visible = true;
+      }
+      bm.m.rotation.y += dt * 1.6;
+      bm.m.rotation.x += dt * 0.7;
+    }
     // Trazas de los disparos (se apagan enseguida)
     for (let i = this.beams.length - 1; i >= 0; i--) {
       const b = this.beams[i];
@@ -1343,6 +1692,66 @@ export class HoverRace {
       if (b.finished !== null) return 1;
       return b.lap * this.track.length + b.s - (a.lap * this.track.length + a.s);
     });
+  }
+
+  circuit: Circuit;
+  /** cajas sorpresa (malla y tiempo hasta que reaparece) */
+  private boxMeshes: { m: THREE.Mesh; t: number }[] = [];
+  private barrierMeshes: THREE.Mesh[] = [];
+
+  /** Cajas sorpresa, barreras móviles y franja de recarga */
+  private buildElements() {
+    const t = this.track;
+    const fr = { p: new THREE.Vector3(), t: new THREE.Vector3(), r: new THREE.Vector3(), u: new THREE.Vector3() };
+    const boxGeo = new THREE.BoxGeometry(2.6, 2.6, 2.6);
+    const boxMat = new THREE.MeshBasicMaterial({ map: boxTexture(), transparent: true, opacity: 0.92 });
+    for (const b of t.boxes) {
+      const m = new THREE.Mesh(boxGeo, boxMat);
+      frameAt(t, b.s, fr);
+      m.position.copy(fr.p).addScaledVector(fr.r, b.u).addScaledVector(fr.u, 3);
+      this.group.add(m);
+      this.boxMeshes.push({ m, t: 0 });
+    }
+    const barGeo = new THREE.BoxGeometry(8, 2.8, 2);
+    const barMat = new THREE.MeshBasicMaterial({ map: hazardTexture() });
+    for (const b of t.barriers) {
+      const m = new THREE.Mesh(barGeo, barMat);
+      frameAt(t, b.s, fr);
+      m.position.copy(fr.p).addScaledVector(fr.u, 1.4);
+      m.lookAt(m.position.clone().add(fr.t));
+      this.group.add(m);
+      this.barrierMeshes.push(m);
+    }
+    if (t.recharge) {
+      // Franja verde brillante a lo largo de un lado (dentro de la pista)
+      const rc = t.recharge;
+      const pp: number[] = [];
+      const uv: number[] = [];
+      const idx: number[] = [];
+      const steps = Math.round((rc.s1 - rc.s0) / DS);
+      for (let q = 0; q <= steps; q++) {
+        frameAt(t, rc.s0 + q * DS, fr);
+        const hw = halfAt(t, rc.s0 + q * DS);
+        for (const u of [hw - 10, hw - 1]) {
+          const v = fr.p.clone().addScaledVector(fr.r, rc.side * u).addScaledVector(fr.u, 0.08);
+          pp.push(v.x, v.y, v.z);
+          uv.push(u === hw - 1 ? 1 : 0, q * 0.5);
+        }
+        if (q < steps) idx.push(q * 2, q * 2 + 1, q * 2 + 2, q * 2 + 1, q * 2 + 3, q * 2 + 2);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setIndex(idx);
+      const tex = rechargeTexture();
+      tex.wrapT = THREE.RepeatWrapping;
+      this.group.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.85, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
+    }
+  }
+
+  /** Posición lateral de una barrera en este momento */
+  private barrierU(b: { amp: number; ph: number }) {
+    return Math.sin(this.time * 0.9 + b.ph) * b.amp;
   }
 
   private beams: { m: THREE.Mesh; t: number }[] = [];

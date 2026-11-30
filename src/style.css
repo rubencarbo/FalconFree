@@ -3705,6 +3705,116 @@ html.standalone .install {
   box-shadow: 0 0 0 3px rgba(255, 122, 26, 0.3);
 }
 
+/* Rasante GP: fin de carrera (repetir, otra pista o volar libre) */
+#hover-end {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(6, 10, 22, 0.45);
+  animation: he-in 0.35s ease-out;
+}
+
+@keyframes he-in {
+  from {
+    opacity: 0;
+  }
+}
+
+#hover-end .he-card {
+  width: min(420px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: rgba(14, 20, 38, 0.94);
+  color: #fff;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  text-align: center;
+}
+
+#hover-end .he-place {
+  font-size: 54px;
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1;
+  color: #ffd23a;
+}
+
+#hover-end .he-sub {
+  margin: 4px 0 10px;
+  font-size: 14px;
+  opacity: 0.85;
+}
+
+#hover-end ol {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  font-size: 13px;
+  text-align: left;
+}
+
+#hover-end li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
+#hover-end li.me {
+  background: rgba(124, 80, 255, 0.5);
+}
+
+#hover-end li span {
+  width: 24px;
+  opacity: 0.8;
+}
+
+#hover-end li i {
+  width: 4px;
+  height: 12px;
+  border-radius: 2px;
+}
+
+#hover-end li em {
+  margin-left: auto;
+  font-style: normal;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+#hover-end .he-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+}
+
+#hover-end .he-btns button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 52px;
+  padding: 8px 6px;
+  font-size: 14px;
+}
+
+#hover-end .he-btns small {
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+@media (max-height: 460px) {
+  #hover-end ol {
+    display: none;
+  }
+}
+
 /* Rasante GP: nivel de los rivales */
 .levels {
   display: grid;
