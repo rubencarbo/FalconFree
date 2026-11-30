@@ -839,7 +839,7 @@ class Game {
     // La clase va en <body>: en el móvil los botones táctiles no están dentro del marcador
     document.body.classList.add('hovermode');
     this.keysHintBackup = $('keys-hint').textContent ?? '';
-    $('keys-hint').textContent = 'A/D girar · Espacio turbo (pulsa en el «¡YA!» para salir lanzado) · B derrape en las curvas: al soltar, acelerón · P pausa';
+    $('keys-hint').textContent = 'A/D girar · Espacio turbo (pulsa en el «¡YA!» para salir lanzado) · F/clic disparar · B derrape en las curvas · P pausa';
     this.brakeLabelBackup = $('btn-brake').textContent ?? '';
     $('btn-brake').textContent = 'Derrape';
     this.hoverPos = 0;
@@ -906,6 +906,12 @@ class Game {
         this.hud.split('¡Al vacío!', 'bad');
         this.audio.empty();
         this.rig.addShake(1.5);
+      } else if (e.type === 'shot') {
+        this.audio.shot();
+        if (e.hit) {
+          this.audio.hitMarker();
+          this.fx.sparks(e.at, null, 10, 30);
+        }
       } else if (e.type === 'loop') {
         this.hud.toast('🌀 ¡Loop!', 1000);
       } else if (e.type === 'drift') {
@@ -937,6 +943,8 @@ class Game {
       }
       this.hoverPos = pos;
     }
+    // Rivales dañados por los disparos: un poco de humo (más oscuro cuanto más tocados)
+    for (const r of hv.racers) if (!r.player && r.fl && r.dmg > 0.05) this.fx.damageTrail(r.fl.pos, Math.max(0.32, 0.58 - r.dmg * 0.35), dt);
     hv.decorate(dt, this.camera);
     this.updateSpeedLines(f.speedKmh);
     this.updateHoverBoard(hv);
@@ -950,7 +958,8 @@ class Game {
       el.id = 'speedlines';
       document.getElementById('hud')?.prepend(el);
     }
-    const k = THREE.MathUtils.clamp((kmh - 560) / 420, 0, 1);
+    // Por encima del crucero de Rasante GP (unos 1040 km/h): al tirar de turbo las líneas se disparan
+    const k = THREE.MathUtils.clamp((kmh - 1000) / 380, 0, 1);
     el.style.opacity = (k * 0.75).toFixed(2);
     el.style.transform = `rotate(${(Math.random() * 6).toFixed(1)}deg) scale(${(1 + Math.random() * 0.04).toFixed(3)})`;
   }

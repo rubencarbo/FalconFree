@@ -9,7 +9,7 @@ import type { Box, CityGen } from './world/city';
  */
 
 /** Medidas de la pista (ajustables para probar): ancho y radio mínimo de las curvas (m) */
-export const TRACK = { w: 34, minRadius: 240 };
+export const TRACK = { w: 36, minRadius: 300 };
 /** Separación entre muestras de la pista (m) */
 const DS = 4;
 /**
@@ -17,13 +17,13 @@ const DS = 4;
  * (SPEED_SHOW): la sensación de velocidad la dan la cámara y el decorado, y la nave sigue siendo
  * controlable a lo ancho de la pista.
  */
-export const VMAX = 145;
-/** Multiplicador de la velocidad que se muestra (145 m/s → 835 km/h) */
-export const SPEED_SHOW = 1.6;
+export const VMAX = 160;
+/** Multiplicador de la velocidad que se muestra (160 m/s → 1040 km/h) */
+export const SPEED_SHOW = 1.8;
 /** Ajustes de manejo (afinados con simulaciones de carreras; se pueden cambiar en caliente para probar) */
 export const HANDLING = {
   /** giro máximo de la nave con la dirección a tope (rad/s); derrapando, un 45 % más */
-  yaw: 1.0,
+  yaw: 1.1,
   /** respuesta de la dirección (s): casi inmediata, como en F-Zero, WipEout o Mario Kart */
   tau: 0.06,
   /** curva del stick (1 = lineal): algo más fino en los toques pequeños */
@@ -33,13 +33,15 @@ export const HANDLING = {
   /** cuánto tarda en recuperar la velocidad punta (s) */
   accTau: 2,
   /** velocidad con el turbo respecto a la punta */
-  boost: 1.22,
+  boost: 1.3,
+  /** velocidad de referencia para el desplazamiento lateral (m/s) */
+  latRef: 120,
 };
 export const YAW_RATE = HANDLING.yaw;
 /** Ritmo de los rivales: nivel base, diferencia entre el peor y el mejor, y cuánto esperan al jugador */
-export const RIVAL = { skill0: 0.8, skillSpan: 0.09, aheadDist: 6000, aheadMin: 0.92, behindDist: 4000, behindMax: 1.04 };
+export const RIVAL = { skill0: 0.78, skillSpan: 0.09, aheadDist: 6000, aheadMin: 0.92, behindDist: 4000, behindMax: 1.04 };
 /** Ritmo base de los rivales en cada nivel (fácil, normal y difícil) */
-export const LEVEL_SKILL = [0.74, 0.8, 0.87];
+export const LEVEL_SKILL = [0.72, 0.78, 0.86];
 /** Altura a la que flota la nave sobre la pista (m) */
 const HOVER = 2.3;
 /** Tamaño de las naves respecto a los aviones normales */
@@ -115,6 +117,10 @@ export interface Racer {
   shadow?: THREE.Mesh;
   fl?: Flight;
   wallT: number;
+  /** daños por disparos (0..0,75): va más lenta y echa humo; se repara sola poco a poco */
+  dmg: number;
+  /** espera hasta el siguiente disparo (s) */
+  gunCd: number;
 }
 
 export type HoverEvent =
@@ -127,7 +133,8 @@ export type HoverEvent =
   | { type: 'jump' }
   | { type: 'land'; air: number }
   | { type: 'fall' }
-  | { type: 'loop' };
+  | { type: 'loop' }
+  | { type: 'shot'; hit: boolean; at: THREE.Vector3 };
 
 const RIVALS: { name: string; color: number; body: number; variant: PlaneVariant }[] = [
   { name: 'Vespa', color: 0xffd040, body: 0x2a2e36, variant: 'falcon' },
@@ -943,6 +950,8 @@ export class HoverRace {
         skill: skill0 + (i / total) * RIVAL.skillSpan + Math.random() * 0.02,
         lane: (Math.random() - 0.5) * TRACK.w * 0.35,
         wallT: 0,
+        dmg: 0,
+        gunCd: 0,
       };
       r.shadow = new THREE.Mesh(this.shadowGeo, this.shadowMat);
       r.shadow.renderOrder = 1;
@@ -1041,6 +1050,34 @@ export class HoverRace {
         brake = !!input.brake;
         // Antes de la salida, mantener el turbo no gasta energía (se prepara la salida perfecta)
         if (!this.started) boost = !!input.boost;
+        // Disparo: ráfaga sencilla hacia donde apunta el morro; tocar a un rival lo daña (más lento y con
+        // humo) pero nunca lo destruye
+        r.gunCd -= dt;
+        if (input.fire && r.gunCd <= 0 && this.started && r.finished === null) {
+          r.gunCd = 0.2;
+          let best: Racer | null = null;
+          let bd = 170;
+          for (const o of this.racers) {
+            if (o === r || o.fallT > 0) continue;
+            let ds = o.s - r.s;
+            if (ds < -L / 2) ds += L;
+            if (ds > L / 2) ds -= L;
+            if (ds < 4 || ds > bd) continue;
+            const aimU = r.u + ds * Math.tan(r.psi);
+            if (Math.abs(o.u - aimU) < 4 + ds * 0.04) {
+              best = o;
+              bd = ds;
+            }
+          }
+          const from = f.pos.clone();
+          const at = best?.fl ? best.fl.pos.clone() : frameAt(this.track, r.s + 160, this.tmp).p.clone().addScaledVector(this.tmp.r, r.u + 160 * Math.tan(r.psi)).addScaledVector(this.tmp.u, HOVER);
+          if (best) {
+            best.dmg = Math.min(0.75, best.dmg + 0.12);
+            best.psi += (Math.random() - 0.5) * 0.03;
+          }
+          this.beam(from, at);
+          ev.push({ type: 'shot', hit: !!best, at });
+        }
       } else {
         // Trazada: por dentro de las curvas que vienen, cada rival en su carril, y adelantando por el hueco libre
         let kAhead = 0;
@@ -1118,6 +1155,9 @@ export class HoverRace {
           if (r.player) ev.push({ type: 'start', perfect: ok });
         }
       }
+      // Daños: hasta un 30 % más lenta; se reparan solos poco a poco
+      r.dmg = Math.max(0, r.dmg - dt * 0.04);
+      target *= 1 - r.dmg * 0.4;
       if (r.finished !== null) target = Math.min(target, VMAX * 0.7);
       if (!this.started) target = 0;
       // Energía del turbo: se gasta al usarlo y se recarga sola y con las placas
@@ -1127,7 +1167,7 @@ export class HoverRace {
       // Velocidad: acelera fuerte desde parado y cada vez más suave al acercarse a la punta (como en los
       // arcades clásicos), así que un toque al muro apenas cuesta pero ir arrastrándose sí
       if (r.v < target) {
-        const tau = target > VMAX * 1.05 ? 0.9 : HANDLING.accTau;
+        const tau = target > VMAX * 1.05 ? 0.45 : HANDLING.accTau;
         r.v = Math.min(target, r.v + Math.max(r.v < 50 ? 55 * dt : 0, (target - r.v) * (1 - Math.exp(-dt / tau))));
       } else r.v += (target - r.v) * (1 - Math.exp(-dt / 0.8));
       r.padBoost = Math.max(0, r.padBoost - dt * 10);
@@ -1136,7 +1176,9 @@ export class HoverRace {
       const vt = r.v + r.padBoost;
       r.yawV = r.steer * HANDLING.yaw * (brake ? 1.45 : 1);
       r.psi = THREE.MathUtils.clamp(r.psi + (r.yawV + vt * k) * dt, -0.9, 0.9);
-      r.vu = vt * Math.sin(r.psi);
+      // Como en los arcades: a lo ancho la nave se mueve como mucho a la velocidad de referencia, así que ir
+      // más rápido no la vuelve más nerviosa (el avance sí es a la velocidad real)
+      r.vu = Math.min(vt, HANDLING.latRef) * Math.sin(r.psi);
       r.u += r.vu * dt;
       // Ir de lado roba un poco de velocidad
       r.v -= r.v * Math.abs(Math.sin(r.psi)) * 0.1 * dt;
@@ -1248,6 +1290,17 @@ export class HoverRace {
           B.psi -= dir * 0.015;
         }
       }
+    // Trazas de los disparos (se apagan enseguida)
+    for (let i = this.beams.length - 1; i >= 0; i--) {
+      const b = this.beams[i];
+      b.t -= dt;
+      (b.m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, b.t / 0.12);
+      if (b.t <= 0) {
+        this.group.remove(b.m);
+        (b.m.material as THREE.Material).dispose();
+        this.beams.splice(i, 1);
+      }
+    }
     // Colocar aviones
     for (const r of this.racers) {
       if (r.player) this.place(r, f, this.time);
@@ -1290,6 +1343,19 @@ export class HoverRace {
       if (b.finished !== null) return 1;
       return b.lap * this.track.length + b.s - (a.lap * this.track.length + a.s);
     });
+  }
+
+  private beams: { m: THREE.Mesh; t: number }[] = [];
+  private beamGeo = new THREE.BoxGeometry(0.16, 0.16, 1).translate(0, 0, -0.5);
+
+  /** Traza luminosa de un disparo */
+  private beam(from: THREE.Vector3, to: THREE.Vector3) {
+    const m = new THREE.Mesh(this.beamGeo, new THREE.MeshBasicMaterial({ color: 0x80f0ff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }));
+    m.position.copy(from);
+    m.lookAt(to);
+    m.scale.set(1, 1, from.distanceTo(to));
+    this.group.add(m);
+    this.beams.push({ m, t: 0.12 });
   }
 
   dispose() {
