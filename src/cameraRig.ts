@@ -27,6 +27,7 @@ export class CameraRig {
   /** Carrera a ras de suelo: «arriba» de la pista (en los loops la cámara gira con ella) */
   hoverUp: THREE.Vector3 | null = null;
   private upS = new THREE.Vector3(0, 1, 0);
+  private dirS = new THREE.Vector3(0, 0, -1);
 
   constructor(public camera: THREE.PerspectiveCamera) {}
 
@@ -47,6 +48,26 @@ export class CameraRig {
     if (Math.abs(cam.fov - fov) > 0.01) {
       cam.fov += (fov - cam.fov) * Math.min(1, dt * 3);
       cam.updateProjectionMatrix();
+    }
+
+    if (this.hover && this.hoverDir && this.hoverUp && this.mode !== 'cockpit') {
+      // Rasante GP, cámara de los clásicos (F-Zero, WipEout, Mario Kart): pegada a la nave, algo alta para
+      // ver los dos muros, y girando con el morro con un pequeño retraso (se ve girar la nave al tocar)
+      if (!this.initialized) {
+        this.dirS.copy(this.hoverDir);
+        this.upS.copy(this.hoverUp);
+      }
+      this.dirS.lerp(this.hoverDir, 1 - Math.exp(-dt * 8)).normalize();
+      this.upS.lerp(this.hoverUp, 1 - Math.exp(-dt * 6)).normalize();
+      const back = 7.4 + speedFactor * 2.5;
+      cam.position.copy(f.pos).addScaledVector(this.dirS, -back).addScaledVector(this.upS, 2.9);
+      this.look.copy(f.pos).addScaledVector(this.dirS, 40).addScaledVector(this.upS, -1.5);
+      this.pos.copy(cam.position);
+      this.initialized = true;
+      cam.up.copy(this.upS);
+      cam.lookAt(this.look);
+      this.applyShake(dt);
+      return;
     }
 
     if (this.mode === 'cockpit') {

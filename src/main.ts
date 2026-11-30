@@ -97,7 +97,7 @@ const PF_INFO: Record<PfMode, { title: string; desc: string }> = {
   free: { title: 'Vuelo libre', desc: 'Explora la ciudad, atraviesa aros de colores, derriba drones y recoge recompensas. Sin prisa.' },
   delivery: { title: 'Mensajero', desc: 'Atraviesa la esfera verde que flota sobre una azotea para recoger el paquete y llévalo a la esfera naranja, lejos en la ciudad. Todo en el aire, sin aterrizar. Cada entrega suma 40 s; la propina sube si eres rápido.' },
   open: { title: 'Mundo abierto', desc: 'Vuela sobre el mundo real con sus ciudades, montañas y costas. Elige salida y destino, o sal desde una gran ciudad al azar.' },
-  hover: { title: 'Rasante GP', desc: 'El Gran Premio antigravedad de FalconSky: 3 vueltas a toda velocidad por una pista que atraviesa el escenario, contra 5 rivales. La nave flota pegada a la pista y va recta hasta que giras (A/D o joystick). Turbo con Espacio (púlsalo justo en el «¡YA!» para salir lanzado), derrape con B en las curvas para ganar un acelerón al soltar, ve a rebufo de los rivales y pisa las placas naranjas.' },
+  hover: { title: 'Rasante GP', desc: 'El Gran Premio antigravedad de FalconSky: 3 vueltas a toda velocidad por una pista con loops y saltos que atraviesa el escenario, contra 5 rivales. La nave responde al instante y va recta hasta que giras (A/D o joystick); si rozas el muro, resbalas por él sin perder el control. Turbo con Espacio (púlsalo justo en el «¡YA!» para salir lanzado), derrape con B en las curvas para ganar un acelerón al soltar, ve a rebufo de los rivales y pisa las placas naranjas.' },
   race: { title: 'Competición', desc: 'Pasa por todos los hitos en orden. Entre hitos elige ruta: la baja tiene anillos que restan 1 s y la alta anillos de acelerón. Corres contra tu fantasma.' },
   daily: { title: 'Desafío diario', desc: '' },
   battle: { title: 'Batalla', desc: 'Combate aéreo contra bots. Gana quien llegue antes a los derribos indicados.' },
@@ -821,7 +821,7 @@ class Game {
     this.rings.enabled = false;
     this.rings.respawnAll([]);
     this.powerups.setEnabled(false, []);
-    const hv = new HoverRace(this.scene, this.gen, this.stage.seed, { bots: 5, laps: 3, name: this.pilotName() || 'Tú' });
+    const hv = new HoverRace(this.scene, this.gen, this.stage.seed, { bots: 5, laps: 3, name: this.pilotName() || 'Tú', level: this.hoverLevel });
     this.hover = hv;
     // Lo que estorba en la pista desaparece del escenario
     this.gen.carve = hv.carve;
@@ -862,6 +862,8 @@ class Game {
   private brakeLabelBackup = '';
   /** puesto anterior del jugador (para avisar al adelantar) */
   private hoverPos = 0;
+  /** Rasante GP: nivel de los rivales (0 fácil · 1 normal · 2 difícil) */
+  private hoverLevel = Math.min(2, Math.max(0, Number(store.get('hoverLevel') ?? 1) || 0));
   /** la carrera a ras de suelo ya ha terminado para el jugador */
   hoverDone = false;
 
@@ -965,7 +967,11 @@ class Game {
     const me = hv.me;
     const pos = st.indexOf(me) + 1;
     const lap = Math.min(hv.laps, me.lap + 1);
-    const rows = st.map((r, i) => `<li class="${r.player ? 'me' : ''}"><i style="background:${r.color}"></i><span>${i + 1}</span>${r.name}${r.finished !== null ? ` <em>${formatTime(r.finished)}</em>` : ''}</li>`).join('');
+    // En pantallas bajas (móvil apaisado) solo el de delante, tú y el de detrás: la pista se ve entera
+    const compact = window.innerHeight < 520;
+    const rows = st
+      .map((r, i) => (compact && Math.abs(i - (pos - 1)) > 1 ? '' : `<li class="${r.player ? 'me' : ''}"><i style="background:${r.color}"></i><span>${i + 1}</span>${r.name}${r.finished !== null ? ` <em>${formatTime(r.finished)}</em>` : ''}</li>`))
+      .join('');
     el.innerHTML = `<div class="hb-pos"><b>${pos}</b><sup>º</sup><small>/${st.length}</small></div><div class="hb-lap">Vuelta ${lap}/${hv.laps} · ${formatTime(me.finished ?? hv.time)}</div><div class="hb-energy"><i style="width:${Math.round(me.energy * 100)}%"></i><span>TURBO</span></div>${me.drifting ? `<div class="hb-energy drift"><i style="width:${Math.round(me.drift * 100)}%"></i><span>DERRAPE</span></div>` : ''}${me.draft > 0.4 ? '<div class="hb-tag">REBUFO</div>' : ''}<ol>${rows}</ol>`;
   }
 
@@ -6167,6 +6173,14 @@ class Game {
         this.renderDailyChoice();
       });
     }
+    // Rasante GP: nivel de los rivales (como las cilindradas de los clásicos)
+    document.querySelectorAll<HTMLElement>('#pf-level .lv-card').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.hoverLevel = Number(b.dataset.level);
+        store.set('hoverLevel', String(this.hoverLevel));
+        this.renderHoverLevel();
+      }),
+    );
     document.querySelectorAll<HTMLElement>('#play .mode-card').forEach((b) => b.addEventListener('click', () => this.openPreflight(b.dataset.mode as PfMode)));
     $('pf-back').addEventListener('click', () => {
       show('preflight', false);
@@ -6953,6 +6967,8 @@ class Game {
     show('pf-war', mode === 'war');
     if (mode === 'war') this.renderWarList();
     show('pf-daily', mode === 'daily');
+    show('pf-level', mode === 'hover');
+    if (mode === 'hover') this.renderHoverLevel();
     if (mode === 'daily') {
       const d = dailyChallenge();
       $('pf-desc').textContent = `${dayLabel()}: el mismo circuito de ${d.def.gates} hitos para todos. Vuélalo de día o de noche; cada versión tiene su propia clasificación.`;
@@ -7029,6 +7045,10 @@ class Game {
       }
     }
     $('war-list').replaceChildren(...items);
+  }
+
+  private renderHoverLevel() {
+    document.querySelectorAll<HTMLElement>('#pf-level .lv-card').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.level) === this.hoverLevel)));
   }
 
   private renderDailyChoice() {

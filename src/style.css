@@ -632,6 +632,17 @@ button:disabled {
   display: none;
 }
 
+/* Rasante GP: la chuleta de teclas se va sola para no tapar la nave */
+#hud.hovermode #keys-hint {
+  animation: keys-hint-out 0.8s ease-in 9s forwards;
+}
+
+@keyframes keys-hint-out {
+  to {
+    opacity: 0;
+  }
+}
+
 /* ---------------------------------------------------------------- Editor de controles */
 #controls-editor {
   position: absolute;
@@ -3692,6 +3703,41 @@ html.standalone .install {
 .dn-card[aria-pressed='true'] {
   border-color: var(--orange);
   box-shadow: 0 0 0 3px rgba(255, 122, 26, 0.3);
+}
+
+/* Rasante GP: nivel de los rivales */
+.levels {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.lv-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 10px;
+  border-radius: 12px;
+  border: 2px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  text-align: left;
+}
+
+.lv-card b {
+  font-size: 15px;
+}
+
+.lv-card small {
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+.lv-card[aria-pressed='true'] {
+  border-color: var(--orange);
+  background: rgba(255, 122, 26, 0.16);
+  box-shadow: 0 0 0 3px rgba(255, 122, 26, 0.25);
 }
 
 /* El botón Pública/Privada va dentro del recuadro del código: que no herede su letra gigante */

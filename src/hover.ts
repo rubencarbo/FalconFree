@@ -23,20 +23,27 @@ export const SPEED_SHOW = 1.6;
 /** Ajustes de manejo (afinados con simulaciones de carreras; se pueden cambiar en caliente para probar) */
 export const HANDLING = {
   /** giro máximo de la nave con la dirección a tope (rad/s); derrapando, un 45 % más */
-  yaw: 0.9,
-  /** dirección progresiva: cuánto sube por segundo al mantener y cuánto baja al soltar */
-  steerUp: 2.2,
-  steerDown: 12,
+  yaw: 1.0,
+  /** respuesta de la dirección (s): casi inmediata, como en F-Zero, WipEout o Mario Kart */
+  tau: 0.06,
+  /** curva del stick (1 = lineal): algo más fino en los toques pequeños */
+  expo: 1.25,
+  /** freno por segundo al ir arrastrándose pegado al muro */
+  scrape: 0.08,
+  /** cuánto tarda en recuperar la velocidad punta (s) */
+  accTau: 2,
 };
 export const YAW_RATE = HANDLING.yaw;
 /** Ritmo de los rivales: nivel base, diferencia entre el peor y el mejor, y cuánto esperan al jugador */
-export const RIVAL = { skill0: 0.84, skillSpan: 0.09, rubberDist: 3000, rubberMin: 0.87 };
+export const RIVAL = { skill0: 0.8, skillSpan: 0.09, aheadDist: 6000, aheadMin: 0.92, behindDist: 4000, behindMax: 1.04 };
+/** Ritmo base de los rivales en cada nivel (fácil, normal y difícil) */
+export const LEVEL_SKILL = [0.74, 0.8, 0.87];
 /** Altura a la que flota la nave sobre la pista (m) */
 const HOVER = 1.25;
 /** Tamaño de las naves respecto a los aviones normales */
-export const SHIP_SCALE = 0.17;
+export const SHIP_SCALE = 0.2;
 /** Radio de choque entre naves (m) */
-const SHIP_R = 1.15;
+const SHIP_R = 1.3;
 
 export interface HoverTrack {
   length: number;
@@ -80,8 +87,6 @@ export interface Racer {
   psi: number;
   /** velocidad de giro actual (rad/s) */
   yawV: number;
-  /** tras tocar el muro, unos instantes con menos giro (evita cruzar al otro lado) */
-  wallGrace: number;
   /** energía del turbo (0..1) */
   energy: number;
   /** carga del turbo de derrape (0..1) y si estaba derrapando */
@@ -130,6 +135,71 @@ const RIVALS: { name: string; color: number; body: number; variant: PlaneVariant
 ];
 
 // ---------------------------------------------------------------- Pista
+/** Vuelve a muestrear una línea cerrada cada DS metros */
+function resample(Q: THREE.Vector3[]): THREE.Vector3[] {
+  const m = Q.length;
+  const acc = [0];
+  for (let i = 0; i < m; i++) acc.push(acc[i] + Q[i].distanceTo(Q[(i + 1) % m]));
+  const L = acc[m];
+  const n = Math.round(L / DS);
+  const out: THREE.Vector3[] = [];
+  let j = 0;
+  for (let i = 0; i < n; i++) {
+    const d = (i * L) / n;
+    while (acc[j + 1] < d) j++;
+    const t = (d - acc[j]) / Math.max(1e-6, acc[j + 1] - acc[j]);
+    out.push(Q[j].clone().lerp(Q[(j + 1) % m], t));
+  }
+  return out;
+}
+
+/** Curvatura horizontal de cada muestra, igual que la usa la física (con el mismo suavizado) */
+function flatCurv(Q: THREE.Vector3[]): number[] {
+  const m = Q.length;
+  const hd = Q.map((_, i) => {
+    const a = Q[(i + 1) % m];
+    const b = Q[(i - 1 + m) % m];
+    return Math.atan2(-(a.x - b.x), -(a.z - b.z));
+  });
+  const k = hd.map((_, i) => {
+    const d = hd[(i + 1) % m] - hd[(i - 1 + m) % m];
+    return Math.atan2(Math.sin(d), Math.cos(d)) / (2 * DS);
+  });
+  return k.map((_, i) => {
+    let s = 0;
+    for (let d = -6; d <= 6; d++) s += k[(i + d + m) % m];
+    return s / 13;
+  });
+}
+
+/**
+ * Suaviza solo donde haga falta hasta que ninguna curva baje del radio mínimo. Así todas se pueden
+ * tomar a fondo con la dirección a medio gas, como en los circuitos de F-Zero o Mario Kart.
+ */
+function enforceRadius(P: THREE.Vector3[], minR: number): THREE.Vector3[] {
+  let Q = P.map((p) => p.clone());
+  const lim = 1 / minR;
+  for (let it = 0; it < 400; it++) {
+    const k = flatCurv(Q);
+    const m = Q.length;
+    let worst = 0;
+    for (const v of k) worst = Math.max(worst, Math.abs(v));
+    if (worst < lim * 0.97) break;
+    // Zona a suavizar: las muestras demasiado curvas y sus vecinas
+    const w = new Float32Array(m);
+    for (let i = 0; i < m; i++)
+      if (Math.abs(k[i]) > lim * 0.9) for (let d = -25; d <= 25; d++) w[(i + d + m) % m] = Math.max(w[(i + d + m) % m], 1 - Math.abs(d) / 26);
+    Q = Q.map((p, i) => {
+      if (!w[i]) return p;
+      const q = new THREE.Vector3();
+      for (let d = -5; d <= 5; d++) q.add(Q[(i + d + m) % m]);
+      return p.clone().lerp(q.multiplyScalar(1 / 11), 0.6 * w[i]);
+    });
+    if (it % 4 === 3) Q = resample(Q);
+  }
+  return resample(Q);
+}
+
 export function buildTrack(gen: CityGen, seed: number): HoverTrack {
   const rand = mulberry32(seed * 7919 + 17);
   // Bucle con forma de estrella irregular alrededor del origen (nunca se cruza consigo mismo)
@@ -138,36 +208,31 @@ export function buildTrack(gen: CityGen, seed: number): HoverTrack {
   const pts: THREE.Vector3[] = [];
   for (let i = 0; i < N; i++) {
     const a = (i / N) * Math.PI * 2 + (rand() - 0.5) * 0.28;
-    // Radios muy variados: rectas largas, curvas abiertas y alguna cerrada para derrapar
-    const r = base * (i % 4 === 2 ? 0.45 + rand() * 0.2 : 0.7 + rand() * 0.6);
+    // Radios variados: rectas largas, curvas abiertas y alguna más cerrada para derrapar (sin horquillas)
+    const r = base * (i % 4 === 2 ? 0.6 + rand() * 0.15 : 0.78 + rand() * 0.45);
     pts.push(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r));
   }
   // Trazado fluido: se suaviza hasta que ninguna curva baje del radio mínimo (todas tomables sin ayuda)
   let loop = new THREE.CatmullRomCurve3(pts, true, 'centripetal').getSpacedPoints(Math.ceil(new THREE.CatmullRomCurve3(pts, true, 'centripetal').getLength() / DS));
   loop.pop();
-  for (let it = 0; it < 40; it++) {
+  for (let it = 0; it < 160; it++) {
     const m = loop.length;
     let kMax = 0;
-    for (let i = 0; i < m; i++) {
-      const a = loop[(i - 3 + m) % m];
-      const b = loop[i];
-      const c = loop[(i + 3) % m];
-      const h1 = Math.atan2(b.x - a.x, b.z - a.z);
-      const h2 = Math.atan2(c.x - b.x, c.z - b.z);
-      const d = Math.abs(Math.atan2(Math.sin(h2 - h1), Math.cos(h2 - h1)));
-      kMax = Math.max(kMax, d / (a.distanceTo(b) + b.distanceTo(c)) * 2);
-    }
+    for (const v of flatCurv(loop)) kMax = Math.max(kMax, Math.abs(v));
     if (kMax < 1 / TRACK.minRadius) break;
     loop = loop.map((_, i) => {
       const q = new THREE.Vector3();
       for (let d = -8; d <= 8; d++) q.add(loop[(i + d + m) % m]);
       return q.multiplyScalar(1 / 17);
     });
+    if (it % 5 === 4) loop = resample(loop);
   }
   const curve = new THREE.CatmullRomCurve3(loop.filter((_, i) => i % 6 === 0), true, 'centripetal');
   const L = curve.getLength();
   let n = Math.ceil(L / DS);
-  const P: THREE.Vector3[] = curve.getSpacedPoints(n).slice(0, n);
+  // Garantía: ninguna curva más cerrada que el radio mínimo (medida igual que en la física)
+  const P: THREE.Vector3[] = enforceRadius(curve.getSpacedPoints(n).slice(0, n), TRACK.minRadius);
+  n = P.length;
   // Alturas: por encima del relieve (envolvente), suavizadas, con lomas suaves
   const g = P.map((p) => Math.max(0, gen.groundAt(p.x, p.z)));
   const env = g.map((_, i) => {
@@ -282,7 +347,7 @@ export function buildTrack(gen: CityGen, seed: number): HoverTrack {
     };
     // Los dos tramos más rectos libres (lejos de la salida, del loop y entre sí)
     const cands: { i: number; m: number }[] = [];
-    for (let i = 90; i < n - need - 60; i += 3) if (free(i)) cands.push({ i, m: maxK(kk, i - 15, need) });
+    for (let i = 200; i < n - need - 60; i += 3) if (free(i)) cands.push({ i, m: maxK(kk, i - 15, need) });
     cands.sort((x, y) => x.m - y.m);
     const chosen: number[] = [];
     for (const c of cands) {
@@ -342,7 +407,7 @@ export function buildTrack(gen: CityGen, seed: number): HoverTrack {
       k[i] = ks[i];
       const r = new THREE.Vector3().crossVectors(t, Y).normalize();
       // Curva a la izquierda (k > 0): el borde derecho sube
-      const bank = THREE.MathUtils.clamp(ks[i] * 55, -0.32, 0.32);
+      const bank = THREE.MathUtils.clamp(ks[i] * 45, -0.2, 0.2);
       rb = r.clone().multiplyScalar(Math.cos(bank)).addScaledVector(Y, Math.sin(bank)).normalize();
     }
     const ub = new THREE.Vector3().crossVectors(rb, t).normalize();
@@ -814,6 +879,8 @@ export class HoverRace {
   started = false;
   time = 0;
   private finishedCount = 0;
+  /** ritmo del mejor rival (el único que derrapa y clava las salidas) */
+  private topSkill = 0;
   private tmp = { p: new THREE.Vector3(), t: new THREE.Vector3(), r: new THREE.Vector3(), u: new THREE.Vector3() };
   carve: (b: Box) => boolean;
   private sky: HoverSky;
@@ -827,9 +894,10 @@ export class HoverRace {
     private scene: THREE.Scene,
     gen: CityGen,
     seed: number,
-    opts: { bots: number; laps: number; name: string },
+    opts: { bots: number; laps: number; name: string; level?: number },
   ) {
     this.laps = opts.laps;
+    const skill0 = opts.level == null ? RIVAL.skill0 : LEVEL_SKILL[opts.level] ?? RIVAL.skill0;
     this.track = buildTrack(gen, seed);
     this.carve = makeCarver(this.track);
     this.group.add(trackMesh(this.track, gen));
@@ -856,7 +924,6 @@ export class HoverRace {
         padBoost: 0,
         psi: 0,
         yawV: 0,
-        wallGrace: 0,
         energy: 1,
         drift: 0,
         drifting: false,
@@ -869,7 +936,7 @@ export class HoverRace {
         airT: 0,
         fallT: 0,
         steer: 0,
-        skill: RIVAL.skill0 + (i / total) * RIVAL.skillSpan + Math.random() * 0.02,
+        skill: skill0 + (i / total) * RIVAL.skillSpan + Math.random() * 0.02,
         lane: (Math.random() - 0.5) * TRACK.w * 0.35,
         wallT: 0,
       };
@@ -881,6 +948,7 @@ export class HoverRace {
       }
       this.racers.push(r);
     }
+    this.topSkill = Math.max(...this.racers.filter((r) => !r.player).map((r) => r.skill));
   }
 
   get me() {
@@ -941,7 +1009,7 @@ export class HoverRace {
       if (r.player) {
         // Stick con zona muerta y curva progresiva (fino en los toques pequeños)
         const sx = THREE.MathUtils.clamp(input.x, -1, 1);
-        steer = Math.abs(sx) < 0.08 ? 0 : Math.sign(sx) * ((Math.abs(sx) - 0.08) / 0.92) ** 1.4;
+        steer = Math.abs(sx) < 0.08 ? 0 : Math.sign(sx) * ((Math.abs(sx) - 0.08) / 0.92) ** HANDLING.expo;
         boost = !!input.boost && r.energy > 0.02;
         brake = !!input.brake;
         // Antes de la salida, mantener el turbo no gasta energía (se prepara la salida perfecta)
@@ -974,12 +1042,12 @@ export class HoverRace {
         steer = THREE.MathUtils.clamp(yawNeed / HANDLING.yaw, -1, 1);
         // Gomas: los que van por delante del jugador aflojan algo y los de detrás aprietan
         const ahead = r.lap * L + r.s - (me.lap * L + me.s);
-        const rubber = THREE.MathUtils.clamp(1 - ahead / RIVAL.rubberDist, RIVAL.rubberMin, 1.02);
+        const rubber = ahead > 0 ? Math.max(RIVAL.aheadMin, 1 - ahead / RIVAL.aheadDist) : Math.min(RIVAL.behindMax, 1 - ahead / RIVAL.behindDist);
         target = VMAX * r.skill * rubber;
         // Turbo en las rectas largas cuando tienen energía; los mejores derrapan en las curvas cerradas
         boost = r.energy > 0.5 && Math.abs(kAhead) < 0.0015 && Math.random() < 0.9;
         // Solo el rival más fuerte derrapa, y no en todas las curvas
-        brake = r.skill > 0.975 && Math.abs(k) > 0.004 && Math.sin(r.s * 0.01) > 0;
+        brake = r.skill >= this.topSkill && Math.abs(k) > 0.0032 && Math.sin(r.s * 0.01) > 0;
         // Antes de un salto, turbo para pasar el hueco con margen
         for (const j of this.track.jumps) {
           let dj = j.s0 - r.s;
@@ -1015,7 +1083,7 @@ export class HoverRace {
       // Salida perfecta: turbo pulsado justo al «¡YA!» (menos de 0,6 s antes o hasta 0,4 s después)
       if (!this.started) r.preHold = boost ? r.preHold + dt : 0;
       else if (!r.startDone) {
-        const aiPerfect = !r.player && r.skill > 0.97;
+        const aiPerfect = !r.player && r.skill >= this.topSkill;
         const ok = (boost && r.preHold < 0.6) || aiPerfect;
         if (ok || this.time > 0.4 || (boost && r.preHold >= 0.6)) {
           r.startDone = true;
@@ -1027,47 +1095,39 @@ export class HoverRace {
       if (!this.started) target = 0;
       // Energía del turbo: se gasta al usarlo y se recarga sola y con las placas
       r.energy = THREE.MathUtils.clamp(r.energy + (boost && this.started ? -0.24 : 0.06) * dt, 0, 1);
-      // Dirección progresiva: mantener gira cada vez más; soltar (o cambiar de lado) para al instante
-      if (r.player) {
-        if (steer === 0 || Math.sign(steer) !== Math.sign(r.steer)) r.steer = Math.sign(r.steer) * Math.max(0, Math.abs(r.steer) - HANDLING.steerDown * dt);
-        if (steer !== 0 && (r.steer === 0 || Math.sign(steer) === Math.sign(r.steer))) {
-          const t = Math.abs(steer);
-          const cur = Math.abs(r.steer);
-          r.steer = Math.sign(steer) * (cur < t ? Math.min(t, cur + HANDLING.steerUp * dt) : Math.max(t, cur - HANDLING.steerDown * dt));
-        }
-      } else r.steer += (steer - r.steer) * Math.min(1, dt * 10);
-      // Velocidad
-      const acc = r.v < target ? (r.v < 50 ? 55 : 26) : 35;
-      r.v += Math.sign(target - r.v) * Math.min(Math.abs(target - r.v), acc * dt);
+      // Dirección directa: la nave responde al momento (solo se suaviza el escalón de las teclas)
+      r.steer += (steer - r.steer) * (1 - Math.exp(-dt / (r.player ? HANDLING.tau : 0.1)));
+      // Velocidad: acelera fuerte desde parado y cada vez más suave al acercarse a la punta (como en los
+      // arcades clásicos), así que un toque al muro apenas cuesta pero ir arrastrándose sí
+      if (r.v < target) {
+        const tau = target > VMAX * 1.05 ? 0.9 : HANDLING.accTau;
+        r.v = Math.min(target, r.v + Math.max(r.v < 50 ? 55 * dt : 0, (target - r.v) * (1 - Math.exp(-dt / tau))));
+      } else r.v += (target - r.v) * (1 - Math.exp(-dt / 0.8));
       r.padBoost = Math.max(0, r.padBoost - dt * 10);
       // Rumbo: la nave sigue recta (respecto al mundo) hasta que se gira; si la pista curva, el ángulo
       // respecto a la pista cambia y la nave se va hacia fuera. Sin ayudas automáticas.
       const vt = r.v + r.padBoost;
-      r.wallGrace = Math.max(0, r.wallGrace - dt);
-      r.yawV = r.steer * HANDLING.yaw * (brake ? 1.45 : 1) * (r.wallGrace > 0 ? 0.45 : 1);
+      r.yawV = r.steer * HANDLING.yaw * (brake ? 1.45 : 1);
       r.psi = THREE.MathUtils.clamp(r.psi + (r.yawV + vt * k) * dt, -0.9, 0.9);
       r.vu = vt * Math.sin(r.psi);
       r.u += r.vu * dt;
       // Ir de lado roba un poco de velocidad
       r.v -= r.v * Math.abs(Math.sin(r.psi)) * 0.1 * dt;
-      // Muros: la nave se endereza paralela al muro y resbala, sin rebotar hacia el otro lado
+      // Muros como en Mario Kart o F-Zero: la nave resbala a lo largo del muro con un rebote pequeño
+      // hacia dentro y sin perder el control (la dirección sigue respondiendo en todo momento)
       r.wallT = Math.max(0, r.wallT - dt);
       // Arrastrarse pegado al muro frena un poco mientras dura (no compensa usarlo de raíl)
-      if (Math.abs(r.u) >= lim - 0.05) r.v -= r.v * 0.05 * dt;
+      if (Math.abs(r.u) >= lim - 0.05) r.v -= r.v * HANDLING.scrape * dt;
       if (Math.abs(r.u) > lim) {
         const into = Math.sign(r.vu) === Math.sign(r.u);
         r.u = Math.sign(r.u) * lim;
         if (into) {
           const hit = Math.abs(Math.sin(r.psi));
-          // Como mucho un 1 % menos de velocidad, y solo si el golpe es muy de frente
-          r.v *= 1 - Math.min(0.01, Math.max(0, hit - 0.12) * 0.06);
-          r.psi = -Math.sign(r.u) * 0.012;
+          // Rozar no frena; un golpe de frente, como mucho un 3 %
+          r.v *= 1 - Math.min(0.03, Math.max(0, hit - 0.06) * 0.12);
+          r.psi = -Math.sign(r.u) * Math.min(0.045, 0.015 + hit * 0.12);
           r.vu = 0;
-          // El giro se reinicia: hay que volver a pulsar para separarse (y gira menos unos instantes)
-          r.steer = 0;
-          r.yawV = 0;
-          r.wallGrace = 0.3;
-          if (r.wallT <= 0 && hit > 0.08) {
+          if (r.wallT <= 0 && hit > 0.06) {
             r.wallT = 0.35;
             if (r.player) ev.push({ type: 'wall' });
           }
@@ -1098,7 +1158,9 @@ export class HoverRace {
             r.air = true;
             r.h = 0;
             r.airT = 0;
-            r.vy = vt * Math.sin(KICK);
+            // La rampa lanza lo justo para cruzar siempre el hueco (más alto si se llega lento)
+            const fwdV = Math.max(25, vt * Math.cos(r.psi));
+            r.vy = Math.max(vt * Math.sin(KICK), (GRAVITY * (j.s1 - j.s0 + 14)) / fwdV / 2);
             if (r.player) ev.push({ type: 'jump' });
           }
         }
@@ -1171,18 +1233,26 @@ export class HoverRace {
     return ev;
   }
 
-  /** Dirección de la cámara: detrás del morro como en F-Zero (se ve el rumbo), algo suavizada hacia la pista */
+  /** Dirección de la cámara: la del morro (la cámara la sigue con un pequeño retraso) */
   camDir(out: THREE.Vector3) {
     const r = this.me;
-    const fr = frameAt(this.track, r.s + 6, this.tmp);
-    const a = r.psi * 0.8;
-    return out.copy(fr.t).multiplyScalar(Math.cos(a)).addScaledVector(fr.r, Math.sin(a)).normalize();
+    const fr = frameAt(this.track, r.s, this.tmp);
+    return out.copy(fr.t).multiplyScalar(Math.cos(r.psi)).addScaledVector(fr.r, Math.sin(r.psi)).normalize();
   }
 
-  /** «Arriba» de la cámara: el de la pista (en los loops gira con ella) */
+  /**
+   * «Arriba» de la cámara: el horizonte casi recto en las curvas (copia menos de la mitad del peralte)
+   * y, en los loops, el de la pista para rodar con el rizo
+   */
   camUp(out: THREE.Vector3) {
-    const fr = frameAt(this.track, this.me.s + 4, this.tmp);
-    return out.copy(fr.u);
+    const s = this.me.s + 4;
+    const fr = frameAt(this.track, s, this.tmp);
+    let w = 0.4;
+    for (const lp of this.track.loops) {
+      const d = Math.max(lp.s0 - s, s - lp.s1, 0);
+      w = Math.max(w, 1 - (d / 60) * 0.6);
+    }
+    return out.set(0, 1, 0).lerp(fr.u, w).normalize();
   }
 
   /** Clasificación actual */
