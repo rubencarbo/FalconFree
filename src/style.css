@@ -4791,3 +4791,89 @@ html.standalone .install {
     animation-duration: 0.01s;
   }
 }
+
+/* Carrera a ras de suelo: puesto, vuelta y clasificación */
+#hover-board {
+  position: absolute;
+  left: max(10px, env(safe-area-inset-left, 0px));
+  top: 150px;
+  display: grid;
+  gap: 4px;
+  pointer-events: none;
+  color: #fff;
+  text-shadow: 0 1px 2px #000;
+}
+
+#hover-board .hb-pos b {
+  font-size: 44px;
+  font-weight: 900;
+  font-style: italic;
+  color: #ffd23a;
+  line-height: 1;
+}
+
+#hover-board .hb-pos sup {
+  font-size: 18px;
+  color: #ffd23a;
+}
+
+#hover-board .hb-pos small {
+  font-size: 14px;
+  opacity: 0.8;
+}
+
+#hover-board .hb-lap {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+#hover-board ol {
+  list-style: none;
+  margin: 0;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: rgba(8, 12, 24, 0.55);
+  font-size: 11px;
+  min-width: 140px;
+}
+
+#hover-board li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 2px;
+}
+
+#hover-board li i {
+  width: 4px;
+  height: 11px;
+  border-radius: 2px;
+}
+
+#hover-board li span {
+  width: 12px;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+#hover-board li em {
+  margin-left: auto;
+  font-style: normal;
+  opacity: 0.75;
+}
+
+#hover-board li.me {
+  background: rgba(124, 80, 255, 0.55);
+  border-radius: 4px;
+}
+
+/* En la carrera a ras de suelo solo interesa la velocidad */
+#hud.hovermode .stats > div:not(:first-child),
+#hud.hovermode #powerups {
+  display: none;
+}
+
+#hud.hovermode #hover-board {
+  top: 44px;
+}

@@ -20,6 +20,8 @@ export class CameraRig {
   tilt = 0.25;
   /** Modo Arcade HD: cámara de persecución más cerca, el avión se ve grande */
   close = false;
+  /** Carrera a ras de suelo: cámara baja y pegada, mirando lejos */
+  hover = false;
 
   constructor(public camera: THREE.PerspectiveCamera) {}
 
@@ -60,10 +62,10 @@ export class CameraRig {
       targetLook = f.pos.clone().addScaledVector(flat, 40);
       up.copy(flat);
     } else {
-      const back = this.mode === 'far' ? 130 : this.close ? 30 : 42;
-      const height = this.mode === 'far' ? 48 : this.close ? 8.5 : 12;
+      const back = this.mode === 'far' ? 130 : this.hover ? 13 : this.close ? 30 : 42;
+      const height = this.mode === 'far' ? 48 : this.hover ? 3.6 : this.close ? 8.5 : 12;
       targetPos = f.pos.clone().addScaledVector(fwd, -back).add(new THREE.Vector3(0, height, 0));
-      targetLook = f.pos.clone().addScaledVector(fwd, 40).add(new THREE.Vector3(0, height * 0.25, 0));
+      targetLook = f.pos.clone().addScaledVector(fwd, this.hover ? 60 : 40).add(new THREE.Vector3(0, this.hover ? 0.5 : height * 0.25, 0));
     }
 
     if (!this.initialized) {
@@ -71,7 +73,7 @@ export class CameraRig {
       this.look.copy(targetLook);
       this.initialized = true;
     } else {
-      const k = 1 - Math.exp(-dt * (this.mode === 'top' ? 6 : 8));
+      const k = 1 - Math.exp(-dt * (this.mode === 'top' ? 6 : this.hover ? 14 : 8));
       this.pos.lerp(targetPos, k);
       this.look.lerp(targetLook, 1 - Math.exp(-dt * 12));
     }

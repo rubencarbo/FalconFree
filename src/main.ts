@@ -21,6 +21,7 @@ import { Input } from './input';
 import { Hud, type HealthBar } from './hud';
 import { loadRealMap } from './world/real';
 import { StreamWorld } from './world/stream';
+import { HoverRace, type HoverEvent } from './hover';
 import { GameAudio } from './audio';
 import { firebase, countryName, playerCountry } from './firebase';
 import { Room, NetError, type PauseState, formatCode, normalizeCode, MAX_PLAYERS, PLAYER_COLORS, type NetEvent, type PublicRoom, type RoomMeta, type RoomMode, type VoiceChunk } from './net';
@@ -87,13 +88,14 @@ const show = (id: string, v: boolean) => $(id).classList.toggle('hidden', !v);
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
 type Screen = 'menu' | 'playing' | 'crashed' | 'results' | 'lobby';
-type Mode = 'free' | 'race' | 'battle' | 'delivery' | 'waves' | 'editor' | 'war';
+type Mode = 'free' | 'race' | 'battle' | 'delivery' | 'waves' | 'editor' | 'war' | 'hover';
 /** Modos que se eligen en la pantalla «Un jugador» */
-type PfMode = 'free' | 'delivery' | 'race' | 'daily' | 'battle' | 'koth' | 'tag' | 'waves' | 'royale' | 'boss' | 'circuits' | 'war';
+type PfMode = 'free' | 'delivery' | 'race' | 'daily' | 'battle' | 'koth' | 'tag' | 'waves' | 'royale' | 'boss' | 'circuits' | 'war' | 'hover';
 
 const PF_INFO: Record<PfMode, { title: string; desc: string }> = {
   free: { title: 'Vuelo libre', desc: 'Explora la ciudad, atraviesa aros de colores, derriba drones y recoge recompensas. Sin prisa.' },
   delivery: { title: 'Mensajero', desc: 'Atraviesa la esfera verde que flota sobre una azotea para recoger el paquete y llévalo a la esfera naranja, lejos en la ciudad. Todo en el aire, sin aterrizar. Cada entrega suma 40 s; la propina sube si eres rápido.' },
+  hover: { title: 'Carrera a ras de suelo', desc: 'Demo: carrera de 3 vueltas contra 5 rivales en una pista que serpentea por el escenario. El avión flota pegado a la pista: tú solo giras (A/D o joystick). Turbo con Espacio, freno con B para las curvas cerradas y placas naranjas de acelerón. No se puede chocar con el suelo; los muros frenan.' },
   race: { title: 'Competición', desc: 'Pasa por todos los hitos en orden. Entre hitos elige ruta: la baja tiene anillos que restan 1 s y la alta anillos de acelerón. Corres contra tu fantasma.' },
   daily: { title: 'Desafío diario', desc: '' },
   battle: { title: 'Batalla', desc: 'Combate aéreo contra bots. Gana quien llegue antes a los derribos indicados.' },
@@ -647,6 +649,18 @@ class Game {
 
   /** Limpia los modos especiales (mensajero, rey del cielo, oleadas) */
   private endModes() {
+    if (this.hover) {
+      this.hover.dispose();
+      this.hover = null;
+      this.gen.carve = null;
+      this.gen.clearBlocks();
+      this.chunks.reset();
+      this.jet.group.scale.setScalar(1);
+      this.rig.hover = false;
+      document.getElementById('hover-board')?.remove();
+      $('hud').classList.remove('hovermode');
+      if (this.keysHintBackup) $('keys-hint').textContent = this.keysHintBackup;
+    }
     this.delivery?.dispose();
     this.delivery = null;
     this.cityEvents?.dispose();
@@ -777,6 +791,99 @@ class Game {
     this.tagSeq = 0;
     this.season.refresh();
     this.applyLoadout();
+  }
+
+  /** Carrera a ras de suelo (demo): pista que atraviesa el escenario y 5 rivales */
+  startHover() {
+    this.audio.init();
+    if (this.stage.open) this.loadStage(getStage('metropolis'));
+    this.mode = 'hover';
+    this.resetSession();
+    this.drones.setActive(false);
+    this.rings.enabled = false;
+    this.rings.respawnAll([]);
+    this.powerups.setEnabled(false, []);
+    const hv = new HoverRace(this.scene, this.gen, this.stage.seed, { bots: 5, laps: 3, name: this.pilotName() || 'Tú' });
+    this.hover = hv;
+    // Lo que estorba en la pista desaparece del escenario
+    this.gen.carve = hv.carve;
+    this.gen.clearBlocks();
+    this.chunks.reset();
+    this.jet.group.scale.setScalar(0.5);
+    this.rig.hover = true;
+    this.rig.mode = 'chase';
+    $('hud').classList.add('hovermode');
+    this.keysHintBackup = $('keys-hint').textContent ?? '';
+    $('keys-hint').textContent = 'A/D girar · Espacio turbo · B freno (curvas cerradas) · C vista · P pausa';
+    hv.place(hv.me, this.flight, 0);
+    this.flight.frozen = true;
+    this.chunks.warmup(this.flight.pos.x, this.flight.pos.z, 40);
+    this.rig.snap();
+    this.goAt = this.now() + 3600;
+    this.lastCountdown = 0;
+    this.hoverDone = false;
+    this.setScreen('playing');
+    this.hud.toast('A/D girar · Espacio turbo · B freno', 3000);
+  }
+
+  private keysHintBackup = '';
+  /** la carrera a ras de suelo ya ha terminado para el jugador */
+  hoverDone = false;
+
+  private updateHover(dt: number, input: FlightInput) {
+    const hv = this.hover!;
+    const left = (this.goAt - this.now()) / 1000;
+    if (!hv.started) {
+      const n = Math.ceil(left);
+      if (left > 0 && n !== this.lastCountdown && n <= 3) {
+        this.lastCountdown = n;
+        this.hud.countdown(String(n));
+        this.audio.countdown(false);
+      }
+      if (left <= 0) {
+        this.hud.countdown('¡YA!');
+        this.audio.countdown(true);
+        setTimeout(() => this.hud.countdown(null), 900);
+      }
+    }
+    const f = this.flight;
+    f.frozen = true;
+    f.thrust = input.boost ? 1 : input.brake ? 0.2 : 0.6;
+    const evs: HoverEvent[] = hv.update(this.paused ? 0 : dt, input, f, left <= 0);
+    for (const e of evs) {
+      if (e.type === 'wall') {
+        this.rig.addShake(1.6);
+        this.audio.empty();
+        this.fx.sparks(f.pos.clone(), null, 18, 40);
+      } else if (e.type === 'pad') {
+        this.audio.ring();
+        this.rig.addShake(0.6);
+      } else if (e.type === 'lap') {
+        this.hud.split(e.lap === hv.laps ? '¡Última vuelta!' : `Vuelta ${e.lap}/${hv.laps}`, 'good');
+      } else if (e.type === 'finish') {
+        this.hoverDone = true;
+        this.hud.split(`${e.place}º · ${formatTime(e.time)}`, e.place === 1 ? 'good' : 'bad');
+        this.audio.gate(true);
+        if (e.place <= 3) this.earn([0, 600, 350, 200][e.place]);
+      }
+    }
+    this.updateHoverBoard(hv);
+  }
+
+  /** Marcador de la carrera: puesto, vuelta, tiempo y clasificación */
+  private updateHoverBoard(hv: HoverRace) {
+    let el = document.getElementById('hover-board');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'hover-board';
+      document.getElementById('hud')?.append(el);
+    }
+    const st = hv.standings();
+    const me = hv.me;
+    const pos = st.indexOf(me) + 1;
+    const lap = Math.min(hv.laps, me.lap + 1);
+    const rows = st.map((r, i) => `<li class="${r.player ? 'me' : ''}"><i style="background:${r.color}"></i><span>${i + 1}</span>${r.name}${r.finished !== null ? ` <em>${formatTime(r.finished)}</em>` : ''}</li>`).join('');
+    el.innerHTML = `<div class="hb-pos"><b>${pos}</b><sup>º</sup><small>/${st.length}</small></div><div class="hb-lap">Vuelta ${lap}/${hv.laps} · ${formatTime(me.finished ?? hv.time)}</div><ol>${rows}</ol>`;
   }
 
   /** Vuelo libre en solitario */
@@ -3018,6 +3125,8 @@ class Game {
   private realBoundsT = 0;
   /** Mundo abierto: teselas que se cargan mientras se vuela */
   stream: StreamWorld | null = null;
+  /** Carrera a ras de suelo (demo) */
+  hover: HoverRace | null = null;
   /** Crucero: multiplicador actual de velocidad (1 = normal) y si está pedido */
   cruise = 1;
   cruiseOn = false;
@@ -3102,6 +3211,11 @@ class Game {
         this.audio.countdown(true);
         setTimeout(() => this.hud.countdown(null), 900);
       }
+    }
+
+    if (this.hover) {
+      this.updateHover(dt, input);
+      return;
     }
 
     // Batalla y modos especiales
@@ -6781,6 +6895,9 @@ class Game {
         break;
       case 'war':
         this.startWar(this.pfWar);
+        break;
+      case 'hover':
+        this.startHover();
         break;
       default:
         this.startBattle(this.readBattleForm('bp'));

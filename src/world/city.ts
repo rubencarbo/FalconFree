@@ -153,8 +153,24 @@ export class CityGen {
     if (b) return b;
     if (this.blockCache.size > 6000) this.blockCache.clear();
     b = this.genBlock(bx, bz);
+    if (this.carve) {
+      // Carrera a ras de suelo: se quita lo que estorba en la pista
+      const keep = b.buildings.filter((x) => !this.carve!(x));
+      if (keep.length !== b.buildings.length) {
+        b = { ...b, buildings: keep, trees: b.trees.filter((x) => !this.carve!(x)), lights: b.lights.filter((l) => keep.some((k) => l.x >= k.x0 - 1 && l.x <= k.x1 + 1 && l.z >= k.z0 - 1 && l.z <= k.z1 + 1)) };
+        b.maxH = keep.reduce((m, x) => Math.max(m, x.y0 + x.h), this.real ? this.real.ground(bx * PERIOD + 40, bz * PERIOD + 40) : 0);
+      } else if (b.trees.some((x) => this.carve!(x))) b = { ...b, trees: b.trees.filter((x) => !this.carve!(x)) };
+    }
     this.blockCache.set(key, b);
     return b;
+  }
+
+  /** Quita del mundo lo que toque (pista de carrera); null para dejarlo como estaba */
+  carve: ((b: Box) => boolean) | null = null;
+
+  /** Olvida todas las manzanas generadas */
+  clearBlocks() {
+    this.blockCache.clear();
   }
 
   private genBlock(bx: number, bz: number): BlockData {
