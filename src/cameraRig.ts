@@ -57,7 +57,8 @@ export class CameraRig {
         this.dirS.copy(this.hoverDir);
         this.upS.copy(this.hoverUp);
       }
-      this.dirS.lerp(this.hoverDir, 1 - Math.exp(-dt * 8)).normalize();
+      // Casi rígida detrás de la nave (como F-Zero): al girar se ve girar la pista, no la nave sobre sí misma
+      this.dirS.lerp(this.hoverDir, 1 - Math.exp(-dt * 30)).normalize();
       this.upS.lerp(this.hoverUp, 1 - Math.exp(-dt * 6)).normalize();
       // Más alta y algo más lejos, como en F-Zero: la pista se ve como una cinta con el paisaje alrededor
       const back = 10 + speedFactor * 2.5;

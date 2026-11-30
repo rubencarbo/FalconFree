@@ -9,7 +9,7 @@ import type { Box, CityGen } from './world/city';
  */
 
 /** Medidas de la pista (ajustables para probar): ancho y radio mínimo de las curvas (m) */
-export const TRACK = { w: 32, minRadius: 240 };
+export const TRACK = { w: 34, minRadius: 240 };
 /** Separación entre muestras de la pista (m) */
 const DS = 4;
 /**
@@ -41,7 +41,7 @@ export const RIVAL = { skill0: 0.8, skillSpan: 0.09, aheadDist: 6000, aheadMin: 
 /** Ritmo base de los rivales en cada nivel (fácil, normal y difícil) */
 export const LEVEL_SKILL = [0.74, 0.8, 0.87];
 /** Altura a la que flota la nave sobre la pista (m) */
-const HOVER = 1.25;
+const HOVER = 2.3;
 /** Tamaño de las naves respecto a los aviones normales */
 export const SHIP_SCALE = 0.2;
 /** Radio de choque entre naves (m) */
@@ -111,6 +111,8 @@ export interface Racer {
   skill: number;
   lane: number;
   jet?: JetModel;
+  /** sombra sobre la pista (se ve a qué altura flota y dónde está) */
+  shadow?: THREE.Mesh;
   fl?: Flight;
   wallT: number;
 }
@@ -942,6 +944,9 @@ export class HoverRace {
         lane: (Math.random() - 0.5) * TRACK.w * 0.35,
         wallT: 0,
       };
+      r.shadow = new THREE.Mesh(this.shadowGeo, this.shadowMat);
+      r.shadow.renderOrder = 1;
+      this.group.add(r.shadow);
       if (!player) {
         r.jet = new JetModel(spec.color, spec.body, spec.variant);
         r.jet.group.scale.setScalar(SHIP_SCALE);
@@ -957,11 +962,27 @@ export class HoverRace {
     return this.racers[this.racers.length - 1];
   }
 
+  private shadowGeo = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2).scale(1.5, 1, 1.9);
+  private shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.38, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+
   /** Posición del avión de un corredor en el mundo */
   place(r: Racer, f: Flight, time: number) {
     const fr = frameAt(this.track, r.s, this.tmp);
     const up = fr.u;
-    f.pos.copy(fr.p).addScaledVector(fr.r, r.u).addScaledVector(up, HOVER + r.h + (r.air ? 0 : Math.sin(time * 3 + r.skill * 20) * 0.08));
+    // Flota un poco por encima de la pista, como las naves de F-Zero, con un leve vaivén
+    f.pos.copy(fr.p).addScaledVector(fr.r, r.u).addScaledVector(up, HOVER + r.h + (r.air ? 0 : Math.sin(time * 3 + r.skill * 20) * 0.12));
+    if (r.shadow) {
+      // Sombra pegada a la pista (en los huecos de los saltos no hay pista: se oculta)
+      const gap = this.track.kind[Math.floor((((r.s % this.track.length) + this.track.length) % this.track.length) / DS) % this.track.n] === 2;
+      r.shadow.visible = !gap && r.fallT <= 0;
+      r.shadow.position.copy(fr.p).addScaledVector(fr.r, r.u).addScaledVector(up, 0.06);
+      const sf = this.v5.copy(fr.t).multiplyScalar(Math.cos(r.psi)).addScaledVector(fr.r, Math.sin(r.psi));
+      const sr = this.v4.copy(fr.r).multiplyScalar(Math.cos(r.psi)).addScaledVector(fr.t, -Math.sin(r.psi));
+      this.m4.makeBasis(sr, up, sf.negate());
+      r.shadow.quaternion.setFromRotationMatrix(this.m4);
+      const sc = 1 / (1 + (r.h + HOVER) * 0.04);
+      r.shadow.scale.setScalar(sc);
+    }
     // Orientación completa (vale también boca abajo en los loops): morro girado psi respecto a la pista,
     // cabeceo en el aire según la velocidad vertical y alabeo al girar
     const fwd = this.v1.copy(fr.t).multiplyScalar(Math.cos(r.psi)).addScaledVector(fr.r, Math.sin(r.psi)).normalize();
@@ -972,6 +993,9 @@ export class HoverRace {
       fwd.applyAxisAngle(rgt, pitch);
       u2.applyAxisAngle(rgt, pitch);
     }
+    // Sin alabeo de avión: solo el morro apunta un poco hacia donde giras
+    fwd.applyAxisAngle(u2, -r.steer * 0.06);
+    rgt.applyAxisAngle(u2, -r.steer * 0.06);
     const lean = 0;
     rgt.applyAxisAngle(fwd, lean);
     u2.applyAxisAngle(fwd, lean);
@@ -987,6 +1011,7 @@ export class HoverRace {
   private v2 = new THREE.Vector3();
   private v3 = new THREE.Vector3();
   private v4 = new THREE.Vector3();
+  private v5 = new THREE.Vector3();
   private m4 = new THREE.Matrix4();
   private e = new THREE.Euler();
 
