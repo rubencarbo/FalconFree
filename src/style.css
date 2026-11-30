@@ -4959,3 +4959,26 @@ body.hovermode .mission-pill {
 body.hovermode #btn-brake {
   font-size: 0.82em;
 }
+
+/* Grupos de la lista de escenarios */
+.stage-group {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 10px 2px 2px;
+  grid-column: 1 / -1;
+}
+
+.stage-group:first-child {
+  margin-top: 0;
+}
+
+.stage-group b {
+  color: #9fd8ff;
+  font-size: 13px;
+}
+
+.stage-group small {
+  color: var(--muted, #9aa4b8);
+  font-size: 11px;
+}

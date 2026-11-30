@@ -174,7 +174,6 @@ export const STAGES: Stage[] = [
   {
     id: 'jungle',
     name: 'Selva amazónica',
-    tag: 'Nuevo',
     description: 'Ríos que serpentean bajo árboles gigantes, tepuyes con cascadas, templos y aldeas en los claros.',
     seed: 7311,
     biome: 'jungle',
@@ -204,7 +203,6 @@ export const STAGES: Stage[] = [
   {
     id: 'warzone',
     name: 'Zona de guerra',
-    tag: 'Nuevo',
     description: 'Ciudad en ruinas: rascacielos partidos, losas caídas para pasar por debajo, humo y cráteres.',
     seed: 1944,
     biome: 'war',
@@ -234,7 +232,6 @@ export const STAGES: Stage[] = [
   {
     id: 'canyon',
     name: 'Cañones del desierto',
-    tag: 'Nuevo',
     description: 'Mesetas rojas, gargantas estrechas con un río al fondo, arcos de roca y oasis.',
     seed: 6060,
     biome: 'canyon',
@@ -264,7 +261,6 @@ export const STAGES: Stage[] = [
   {
     id: 'glacier',
     name: 'Glaciar polar',
-    tag: 'Nuevo',
     description: 'Crepúsculo polar con auroras: icebergs, arcos de hielo, montañas nevadas y una base científica.',
     seed: 9090,
     biome: 'ice',
@@ -295,7 +291,6 @@ export const STAGES: Stage[] = [
   {
     id: 'cyber',
     name: 'Ciudad cyberpunk',
-    tag: 'Nuevo',
     description: 'Noche eterna y lluvia: megatorres con neón, hologramas gigantes, pasarelas aéreas y tráfico de coches voladores.',
     seed: 2077,
     biome: 'cyber',
@@ -325,7 +320,6 @@ export const STAGES: Stage[] = [
   {
     id: 'barcelona',
     name: 'Barcelona',
-    tag: 'Mundo real',
     description: 'Barcelona real en vóxeles: el Eixample, la Sagrada Família, Montjuïc, el puerto y las playas. Datos de OpenStreetMap.',
     seed: 1882,
     biome: 'real',
@@ -356,7 +350,6 @@ export const STAGES: Stage[] = [
   {
     id: 'madrid',
     name: 'Madrid',
-    tag: 'Mundo real',
     description: 'Madrid real en vóxeles: Gran Vía, el Palacio Real, el Retiro, el Bernabéu y las Cuatro Torres. Datos de OpenStreetMap.',
     seed: 1561,
     biome: 'real',
@@ -387,7 +380,6 @@ export const STAGES: Stage[] = [
   {
     id: 'nuevayork',
     name: 'Nueva York',
-    tag: 'Mundo real',
     description: 'Manhattan real en vóxeles: rascacielos de Midtown, Central Park, el Empire State, el One World Trade Center y los puentes. Datos de OpenStreetMap.',
     seed: 1624,
     biome: 'real',
@@ -418,7 +410,6 @@ export const STAGES: Stage[] = [
   {
     id: 'everest',
     name: 'Everest',
-    tag: 'Mundo real',
     description: 'El techo del mundo con su relieve real: el Everest, el Lhotse, el Nuptse y el glaciar del Khumbu (a escala 40 %).',
     seed: 8848,
     biome: 'real',

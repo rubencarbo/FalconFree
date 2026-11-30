@@ -132,7 +132,8 @@ export class LightBirds {
    * hit: aplica el daño del rayo
    */
   update(dt: number, time: number, me: THREE.Vector3, quat: THREE.Quaternion, targets: Target[], hit: (t: Target) => void) {
-    const offsets = [new THREE.Vector3(-22, 6, 18), new THREE.Vector3(22, 6, 18), new THREE.Vector3(0, 14, 30)];
+    // A los lados y algo por delante del avión (detrás quedaban tapadas por la propia nave)
+    const offsets = [new THREE.Vector3(-17, 4, -8), new THREE.Vector3(17, 4, -8), new THREE.Vector3(0, 10, -24)];
     for (const [i, b] of this.birds.entries()) {
       const goal = offsets[i].clone().add(new THREE.Vector3(Math.sin(time * 1.3 + i) * 4, Math.sin(time * 2 + i) * 3, 0)).applyQuaternion(quat).add(me);
       b.pos.lerp(goal, Math.min(1, dt * 4));

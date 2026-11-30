@@ -91,12 +91,13 @@ const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 type Screen = 'menu' | 'playing' | 'crashed' | 'results' | 'lobby';
 type Mode = 'free' | 'race' | 'battle' | 'delivery' | 'waves' | 'editor' | 'war' | 'hover';
 /** Modos que se eligen en la pantalla «Un jugador» */
-type PfMode = 'free' | 'delivery' | 'race' | 'daily' | 'battle' | 'koth' | 'tag' | 'waves' | 'royale' | 'boss' | 'circuits' | 'war' | 'hover';
+type PfMode = 'free' | 'delivery' | 'race' | 'daily' | 'battle' | 'koth' | 'tag' | 'waves' | 'royale' | 'boss' | 'circuits' | 'war' | 'hover' | 'open';
 
 const PF_INFO: Record<PfMode, { title: string; desc: string }> = {
   free: { title: 'Vuelo libre', desc: 'Explora la ciudad, atraviesa aros de colores, derriba drones y recoge recompensas. Sin prisa.' },
   delivery: { title: 'Mensajero', desc: 'Atraviesa la esfera verde que flota sobre una azotea para recoger el paquete y llévalo a la esfera naranja, lejos en la ciudad. Todo en el aire, sin aterrizar. Cada entrega suma 40 s; la propina sube si eres rápido.' },
-  hover: { title: 'Carrera a ras de suelo', desc: 'Demo: carrera de 3 vueltas contra 5 rivales en una pista que serpentea por el escenario. El avión flota pegado a la pista: tú solo giras (A/D o joystick). Turbo con Espacio, freno con B para las curvas cerradas y placas naranjas de acelerón. No se puede chocar con el suelo; los muros frenan.' },
+  open: { title: 'Mundo abierto', desc: 'Vuela sobre el mundo real con sus ciudades, montañas y costas. Elige salida y destino, o sal desde una gran ciudad al azar.' },
+  hover: { title: 'Carrera a ras de suelo', desc: 'Carrera de 3 vueltas contra 5 rivales en una pista que serpentea por el escenario. El avión flota pegado a la pista: tú solo giras (A/D o joystick). Turbo con Espacio, freno con B para las curvas cerradas y placas naranjas de acelerón. No se puede chocar con el suelo; los muros frenan.' },
   race: { title: 'Competición', desc: 'Pasa por todos los hitos en orden. Entre hitos elige ruta: la baja tiene anillos que restan 1 s y la alta anillos de acelerón. Corres contra tu fantasma.' },
   daily: { title: 'Desafío diario', desc: '' },
   battle: { title: 'Batalla', desc: 'Combate aéreo contra bots. Gana quien llegue antes a los derribos indicados.' },
@@ -6157,7 +6158,17 @@ class Game {
       this.openPlay();
     });
     $('btn-go').addEventListener('click', () => this.launchPreflight());
-    $('bp-bkind').addEventListener('change', () => this.updateBattlePicker());
+    $('bp-bkind').addEventListener('change', () => {
+      // Duración y bots razonables para cada tipo
+      const k = $<HTMLSelectElement>('bp-bkind').value;
+      const time = $<HTMLSelectElement>('bp-btime');
+      if (k === 'royale') time.value = '180';
+      else if (k === 'boss') {
+        time.value = '480';
+        $<HTMLInputElement>('bp-bots').value = '2';
+      } else if (time.value === '480') time.value = '300';
+      this.updateBattlePicker();
+    });
     $('btn-profile').addEventListener('click', () => {
       this.openSettings();
       setTimeout(() => $<HTMLInputElement>('pilot-name').focus(), 50);
@@ -6364,7 +6375,7 @@ class Game {
     const lobbyCourse = $<HTMLSelectElement>('lobby-course');
     for (const sel of [mpCourse, lobbyCourse]) this.fillCourseSelect(sel);
     const lobbyStage = $<HTMLSelectElement>('lobby-stage');
-    for (const s of STAGES) lobbyStage.append(new Option(s.name, s.id));
+    for (const s of STAGES) if (!s.open) lobbyStage.append(new Option(s.name, s.id));
     for (const id of ['mp-war', 'lobby-war']) {
       const sel = $<HTMLSelectElement>(id);
       sel.replaceChildren(...WAR_MISSIONS.map((wm) => new Option(`${wm.title} (${wm.year})`, wm.id)));
@@ -6908,7 +6919,17 @@ class Game {
       this.openCircuits();
       return;
     }
+    // Mundo abierto: su propio planificador de vuelo (salida y destino)
+    if (mode === 'open') {
+      store.set('lastMode', mode);
+      show('play', false);
+      const open = STAGES.find((s) => s.open);
+      if (open) this.openPlanner(open, () => this.startFree());
+      return;
+    }
     this.pfMode = mode;
+    // Los demás modos no usan el mundo abierto: se vuelve a un escenario normal
+    if (this.stage.open && mode !== 'daily' && mode !== 'war') this.loadStage(getStage('metropolis'));
     $('pf-title').textContent = PF_INFO[mode].title;
     $('pf-desc').textContent = PF_INFO[mode].desc;
     const battleLike = mode === 'battle' || mode === 'koth' || mode === 'tag' || mode === 'royale' || mode === 'boss';
@@ -6926,11 +6947,9 @@ class Game {
     if (mode === 'race') this.renderCourses();
     if (battleLike) {
       const sel = $<HTMLSelectElement>('bp-bkind');
-      const special = ['koth', 'tag', 'royale', 'boss'];
-      for (const o of [...sel.options]) o.hidden = mode === 'battle' && special.includes(o.value);
-      if (mode === 'battle') {
-        if (special.includes(sel.value)) sel.value = 'ffa';
-      } else sel.value = mode;
+      // Una sola «Batalla» con todos sus tipos (pilla-pilla, supervivencia y jefe final incluidos)
+      for (const o of [...sel.options]) o.hidden = false;
+      if (mode !== 'battle') sel.value = mode;
       const time = $<HTMLSelectElement>('bp-btime');
       if (mode === 'royale') time.value = '180';
       else if (mode === 'boss') time.value = '480';
@@ -7061,7 +7080,18 @@ class Game {
 
   private buildStageList(container: HTMLElement, onPick: (s: Stage) => void) {
     container.innerHTML = '';
+    let group = '';
     for (const s of STAGES) {
+      // El mundo abierto es un modo propio (con planificador), no un escenario de la lista
+      if (s.open) continue;
+      const g = s.real ? 'Ciudades reales' : 'Escenarios';
+      if (g !== group) {
+        group = g;
+        const h = document.createElement('div');
+        h.className = 'stage-group';
+        h.innerHTML = `<b>${g}</b><small>${s.real ? 'Relieve y edificios reales · OpenStreetMap' : 'Mundos inventados'}</small>`;
+        container.append(h);
+      }
       const b = document.createElement('button');
       b.className = 'stage-card';
       b.dataset.stage = s.id;
