@@ -9,7 +9,7 @@ import type { Box, CityGen } from './world/city';
  */
 
 /** Medidas de la pista (ajustables para probar): ancho y radio mínimo de las curvas (m) */
-export const TRACK = { w: 36, minRadius: 240 };
+export const TRACK = { w: 40, minRadius: 240 };
 /** Separación entre muestras de la pista (m) */
 const DS = 4;
 /**
@@ -17,8 +17,8 @@ const DS = 4;
  * (SPEED_SHOW): la sensación de velocidad la dan la cámara y el decorado, y la nave sigue siendo
  * controlable a lo ancho de la pista.
  */
-export const VMAX = 125;
-/** Multiplicador de la velocidad que se muestra (125 m/s → 720 km/h) */
+export const VMAX = 145;
+/** Multiplicador de la velocidad que se muestra (145 m/s → 835 km/h) */
 export const SPEED_SHOW = 1.6;
 /** Ajustes de manejo (afinados con simulaciones de carreras; se pueden cambiar en caliente para probar) */
 export const HANDLING = {
@@ -32,6 +32,8 @@ export const HANDLING = {
   scrape: 0.03,
   /** cuánto tarda en recuperar la velocidad punta (s) */
   accTau: 2,
+  /** velocidad con el turbo respecto a la punta */
+  boost: 1.22,
 };
 export const YAW_RATE = HANDLING.yaw;
 /** Ritmo de los rivales: nivel base, diferencia entre el peor y el mejor, y cuánto esperan al jugador */
@@ -41,9 +43,9 @@ export const LEVEL_SKILL = [0.74, 0.8, 0.87];
 /** Altura a la que flota la nave sobre la pista (m) */
 const HOVER = 1.25;
 /** Tamaño de las naves respecto a los aviones normales */
-export const SHIP_SCALE = 0.2;
+export const SHIP_SCALE = 0.15;
 /** Radio de choque entre naves (m) */
-const SHIP_R = 1.3;
+const SHIP_R = 1.05;
 
 export interface HoverTrack {
   length: number;
@@ -1055,7 +1057,7 @@ export class HoverRace {
           if (dj < 450 && r.energy > 0.05) boost = true;
         }
       }
-      if (boost) target = VMAX * 1.3;
+      if (boost) target = VMAX * HANDLING.boost;
       // «Derrape» (freno): apenas frena, gira más y en las curvas carga un turbo que sale al soltar
       if (brake) target = Math.min(target, Math.max(VMAX * 0.9, r.v * 0.97));
       const curve = Math.abs(k) > 0.0022;
