@@ -9,7 +9,7 @@ import type { Box, CityGen } from './world/city';
  */
 
 /** Medidas de la pista (ajustables para probar): ancho y radio mínimo de las curvas (m) */
-export const TRACK = { w: 40, minRadius: 240 };
+export const TRACK = { w: 32, minRadius: 240 };
 /** Separación entre muestras de la pista (m) */
 const DS = 4;
 /**
@@ -43,9 +43,9 @@ export const LEVEL_SKILL = [0.74, 0.8, 0.87];
 /** Altura a la que flota la nave sobre la pista (m) */
 const HOVER = 1.25;
 /** Tamaño de las naves respecto a los aviones normales */
-export const SHIP_SCALE = 0.15;
+export const SHIP_SCALE = 0.2;
 /** Radio de choque entre naves (m) */
-const SHIP_R = 1.05;
+const SHIP_R = 1.3;
 
 export interface HoverTrack {
   length: number;
@@ -972,7 +972,7 @@ export class HoverRace {
       fwd.applyAxisAngle(rgt, pitch);
       u2.applyAxisAngle(rgt, pitch);
     }
-    const lean = -r.steer * 0.35;
+    const lean = 0;
     rgt.applyAxisAngle(fwd, lean);
     u2.applyAxisAngle(fwd, lean);
     this.m4.makeBasis(rgt, u2, this.v4.copy(fwd).negate());

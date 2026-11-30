@@ -59,9 +59,10 @@ export class CameraRig {
       }
       this.dirS.lerp(this.hoverDir, 1 - Math.exp(-dt * 8)).normalize();
       this.upS.lerp(this.hoverUp, 1 - Math.exp(-dt * 6)).normalize();
-      const back = 7.4 + speedFactor * 2.5;
-      cam.position.copy(f.pos).addScaledVector(this.dirS, -back).addScaledVector(this.upS, 2.9);
-      this.look.copy(f.pos).addScaledVector(this.dirS, 40).addScaledVector(this.upS, -1.5);
+      // Más alta y algo más lejos, como en F-Zero: la pista se ve como una cinta con el paisaje alrededor
+      const back = 10 + speedFactor * 2.5;
+      cam.position.copy(f.pos).addScaledVector(this.dirS, -back).addScaledVector(this.upS, 4.6);
+      this.look.copy(f.pos).addScaledVector(this.dirS, 40).addScaledVector(this.upS, -2.2);
       this.pos.copy(cam.position);
       this.initialized = true;
       cam.up.copy(this.upS);
