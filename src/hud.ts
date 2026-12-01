@@ -417,7 +417,26 @@ export class Hud {
   leash(on: boolean, dist: number) {
     const el = $('leash');
     el.classList.toggle('show', on);
+    if (on) this.placeLeash(el);
     if (on) (el.querySelector('b') as HTMLElement).textContent = dist > 1000 ? `${(dist / 1000).toFixed(1)} km` : `${Math.round(dist)} m`;
+  }
+
+  /** El aviso va en la columna izquierda, justo debajo de lo que haya allí (indicadores, reto…), nunca sobre la nave */
+  private leashT = 0;
+  private placeLeash(el: HTMLElement) {
+    const now = performance.now();
+    if (now - this.leashT < 500) return;
+    this.leashT = now;
+    const hud = $('hud').getBoundingClientRect();
+    let bottom = 0;
+    for (const sel of ['#hud .stats', '#mission']) {
+      const o = document.querySelector(sel) as HTMLElement | null;
+      if (!o || o.classList.contains('hidden')) continue;
+      const r = o.getBoundingClientRect();
+      if (r.height === 0 || r.left > hud.left + hud.width * 0.4) continue;
+      bottom = Math.max(bottom, r.bottom - hud.top);
+    }
+    if (bottom > 0) el.style.top = `${Math.round(bottom + 8)}px`;
   }
 
   offRoute(on: boolean) {

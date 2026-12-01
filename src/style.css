@@ -2090,38 +2090,45 @@ html.standalone .install {
   border-color: rgba(90, 220, 255, 0.85);
 }
 
+/* Aviso de alejarse del escuadrón: compacto, en la columna de la izquierda bajo los indicadores,
+   nunca encima de la nave ni del punto de mira (que van en el centro) */
 #leash {
   position: absolute;
-  bottom: calc(34% + var(--safe-bottom));
-  left: 50%;
-  transform: translateX(-50%);
+  top: calc(164px + var(--safe-top));
+  left: calc(12px + var(--safe-left));
   display: none;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 10px 16px;
-  border-radius: 14px;
-  background: rgba(0, 40, 20, 0.75);
+  grid-template-columns: auto auto;
+  justify-content: start;
+  align-items: baseline;
+  gap: 0 8px;
+  max-width: min(240px, 52vw);
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: rgba(0, 40, 20, 0.7);
   border: 1px solid var(--green);
   color: #c8ffd8;
   font-weight: 700;
-  text-align: center;
+  font-size: 12px;
+  text-align: left;
   pointer-events: none !important;
 }
 
 #leash.show {
-  display: flex;
+  display: grid;
   animation: blink 1s steps(2) infinite;
 }
 
 #leash b {
-  font-size: 18px;
+  font-size: 13px;
   color: var(--green);
 }
 
 #leash small {
+  grid-column: 1 / -1;
   font-weight: 500;
-  font-size: 11px;
+  font-size: 10px;
+  opacity: 0.85;
+  white-space: normal;
 }
 
 .profile {
