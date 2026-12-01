@@ -5346,6 +5346,11 @@ body.hovermode #btn-brake {
   font-size: 20px;
 }
 
+.pf-go #btn-vr {
+  width: 100%;
+  margin-bottom: 8px;
+}
+
 /* Tipo de batalla: fichas */
 .bk-chips {
   display: flex;

@@ -1,6 +1,8 @@
 /** Vibración del dispositivo (con límite de frecuencia) */
 let enabled = true;
 let last = 0;
+/** Vibración de los mandos de las gafas de VR (si se está en VR) */
+export const hapticHook: { pulse: ((ms: number) => void) | null } = { pulse: null };
 
 export function setHaptics(on: boolean) {
   enabled = on;
@@ -15,9 +17,15 @@ export function hapticsSupported() {
  * @param minGap ms mínimos desde la última vibración (evita saturar)
  */
 export function vibrate(pattern: number | number[], minGap = 0) {
-  if (!enabled || !hapticsSupported()) return;
+  if (!enabled) return;
   const now = performance.now();
   if (now - last < minGap) return;
+  if (hapticHook.pulse) {
+    last = now;
+    hapticHook.pulse(Array.isArray(pattern) ? pattern[0] : pattern);
+    return;
+  }
+  if (!hapticsSupported()) return;
   last = now;
   try {
     navigator.vibrate(pattern);

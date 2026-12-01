@@ -1,6 +1,8 @@
 import './style.css';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { XRMode } from './xr';
+import { hapticHook } from './haptics';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -251,6 +253,8 @@ const LEASH_MAX = 1700;
 class Game {
   renderer: THREE.WebGLRenderer;
   composer: EffectComposer;
+  /** Modo VR (Meta Quest y otras gafas con WebXR) */
+  xr: XRMode;
   bloom: UnrealBloomPass;
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(62, 1, 1, 9000);
@@ -459,6 +463,7 @@ class Game {
     this.pixelPass.enabled = false;
     this.composer.addPass(this.pixelPass);
     this.scene.add(this.jet.group);
+    this.xr = new XRMode(this.renderer, this.scene, this.camera);
     this.remotes = new RemotePlayers(this.scene);
     this.chutes = new Parachutes(this.scene);
     this.arrow = new GuideArrow(this.scene);
@@ -498,6 +503,7 @@ class Game {
     this.input.onFlare = () => this.fireFlares();
     this.input.onResetRoute = () => this.resetToRoute();
     this.hud.onLock = () => this.audio.lockOn();
+    this.setupXR();
 
     this.season = new Season(this.progress, {
       onTier: (tier, r) => {
@@ -917,6 +923,8 @@ class Game {
   private showHoverEnd(place: number, time: number) {
     const hv = this.hover;
     if (!hv) return;
+    // El menú final es de la pantalla: se sale de las gafas para elegir
+    if (this.xr.active) this.xr.exit();
     document.getElementById('hover-end')?.remove();
     const el = document.createElement('div');
     el.id = 'hover-end';
@@ -3196,8 +3204,70 @@ class Game {
   }
 
   private render(dt: number) {
+    if (this.xr.active) {
+      // En VR, sin postprocesado (brillo y estilo píxel no funcionan en estéreo) y desde la cabina
+      this.updateXR(dt);
+      this.renderer.render(this.scene, this.camera);
+      this.xr.afterRender();
+      return;
+    }
     if (this.gfx.bloom || this.settings.pixel) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
+  }
+
+  /** VR: mandos, vibración, avisos en el panel y botón en la pantalla previa */
+  private setupXR() {
+    const xr = this.xr;
+    this.input.xrPad = () => xr.read();
+    this.input.onXRExit = () => xr.exit();
+    // Los avisos de la pantalla también salen en el panel de la cabina
+    const toast = this.hud.toast.bind(this.hud);
+    this.hud.toast = (text: string, ms?: number) => {
+      if (xr.active) xr.message(text);
+      toast(text, ms);
+    };
+    const split = this.hud.split.bind(this.hud);
+    this.hud.split = (html: string, kind: 'good' | 'bad' | 'neutral') => {
+      if (xr.active) xr.message(html);
+      split(html, kind);
+    };
+    const countdown = this.hud.countdown.bind(this.hud);
+    this.hud.countdown = (text: string | null) => {
+      if (xr.active && text) xr.message(text);
+      countdown(text);
+    };
+    xr.onChange = (active) => {
+      show('btn-vr', xr.supported);
+      hapticHook.pulse = active ? (ms) => xr.pulse(ms) : null;
+      if (!active) {
+        this.jet.group.visible = this.alive;
+        this.rig.snap();
+        // Al salir de las gafas en plena partida, pausa (el menú de pausa está en la pantalla)
+        if (this.screen === 'playing' && !this.paused && !document.getElementById('hover-end') && !this.hoverDone) this.setPaused(true);
+      }
+    };
+    $('btn-vr').addEventListener('click', () => {
+      // La sesión de VR hay que pedirla en el mismo toque
+      void xr.enter();
+      this.launchPreflight();
+    });
+  }
+
+  /** Coloca al piloto en la cabina y actualiza el panel del marcador */
+  private updateXR(dt: number) {
+    const f = this.flight;
+    const hv = this.hover;
+    this.jet.group.visible = false;
+    if (hv) {
+      // Rasante GP: justo encima de la nave, con la pista (también en los loops)
+      this.xr.place(f.pos, f.pitch, f.yaw, f.roll, 0.55, 0.2, 1);
+      const st = hv.standings();
+      const me = hv.me;
+      this.xr.updateHud(dt, { big: `${st.indexOf(me) + 1}º/${st.length}`, small: `Vuelta ${Math.min(hv.laps, me.lap + 1)}/${hv.laps} · ${Math.round(f.speedKmh)} km/h`, bar: me.energy });
+    } else {
+      this.xr.place(f.pos, f.pitch, f.yaw, f.roll, 1.6, 4.5);
+      this.xr.updateHud(dt, { big: `${Math.round(f.speedKmh)} km/h`, small: `Altitud ${Math.round(f.pos.y)} m`, bar: this.hp / this.maxHp });
+    }
   }
 
   /** Descarga el mapa real del escenario y rehace el mundo cuando llega */

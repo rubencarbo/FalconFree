@@ -1,4 +1,5 @@
 import type { FlightInput } from './jet';
+import type { XRPad } from './xr';
 
 /** Agrupa joystick táctil, botones en pantalla, teclado y mando */
 export class Input {
@@ -18,6 +19,9 @@ export class Input {
   onMissile?: () => void;
   onFlare?: () => void;
   onResetRoute?: () => void;
+  /** mandos de las gafas de VR */
+  xrPad?: () => XRPad | null;
+  onXRExit?: () => void;
   private prevBoost = false;
   private padPrev: boolean[] = [];
   private padsUsed = new Set<number>();
@@ -182,6 +186,18 @@ export class Input {
       this.padPrev[3] = camBtn;
       this.padPrev[9] = pauseBtn;
       break;
+    }
+
+    // Gafas de VR: stick izquierdo para pilotar, gatillos para turbo y disparo
+    const xp = this.xrPad?.();
+    if (xp) {
+      x += xp.x;
+      y -= xp.y;
+      boost ||= xp.boost;
+      fire ||= xp.fire;
+      brake ||= xp.brake;
+      if (xp.missile) this.onMissile?.();
+      if (xp.exit) this.onXRExit?.();
     }
 
     x = Math.max(-1, Math.min(1, x * this.sensitivity));
