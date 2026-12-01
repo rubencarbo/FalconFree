@@ -864,7 +864,7 @@ class Game {
   }
 
   /** Rasante GP: carrera antigravedad por una pista que atraviesa el escenario, contra 5 rivales */
-  startHover() {
+  startHover(mp?: { startAt: number; circuit: number; humans: { uid: string; name: string; color: number; me: boolean }[] }) {
     this.audio.init();
     if (this.stage.open) this.loadStage(getStage('metropolis'));
     this.mode = 'hover';
@@ -874,8 +874,11 @@ class Game {
     this.rings.enabled = false;
     this.rings.respawnAll([]);
     this.powerups.setEnabled(false, []);
-    const hv = new HoverRace(this.scene, this.gen, this.stage.seed, { bots: 5, laps: 3, name: this.pilotName() || 'Tú', level: this.hoverLevel, circuit: this.hoverCircuit });
+    // En una sala: solo los jugadores (sin bots), el circuito de la sala y la salida a la vez para todos
+    const hv = new HoverRace(this.scene, this.gen, this.stage.seed, { bots: mp ? 0 : 5, laps: 3, name: this.pilotName() || 'Tú', level: this.hoverLevel, circuit: mp ? mp.circuit : this.hoverCircuit, humans: mp?.humans });
     this.hover = hv;
+    hv.netNow = () => this.room?.serverNow() ?? Date.now();
+    this.hoverNetT = 0;
     // Lo que estorba en la pista desaparece del escenario
     this.gen.carve = hv.carve;
     this.gen.clearBlocks();
@@ -900,7 +903,7 @@ class Game {
     this.flight.frozen = true;
     this.chunks.warmup(this.flight.pos.x, this.flight.pos.z, 40);
     this.rig.snap();
-    this.goAt = this.now() + 3600;
+    this.goAt = mp ? mp.startAt : this.now() + 3600;
     this.lastCountdown = 0;
     this.hoverDone = false;
     this.setScreen('playing');
@@ -915,6 +918,9 @@ class Game {
   private brakeLabelBackup = '';
   /** puesto anterior del jugador (para avisar al adelantar) */
   private hoverPos = 0;
+  /** Rasante GP en sala: cuánto falta para mandar mi nave a los demás */
+  private hoverNetT = 0;
+
   /** Rasante GP: circuito elegido (índice de CIRCUITS) */
   private hoverCircuit = Math.min(CIRCUITS.length - 1, Math.max(0, Number(store.get('hoverCircuit') ?? 0) || 0));
   private hoverEndTimer = 0;
@@ -931,6 +937,21 @@ class Game {
     const st = hv.standings();
     const rows = st.map((r, i) => `<li class="${r.player ? 'me' : ''}"><span>${i + 1}º</span><i style="background:${r.color}"></i>${r.name}<em>${r.finished !== null ? formatTime(r.finished) : '—'}</em></li>`).join('');
     const next = CIRCUITS[(this.hoverCircuit + 1) % CIRCUITS.length];
+    const room = this.room;
+    if (room) {
+      // En una sala: el anfitrión decide (otra carrera o volver a la sala); los demás esperan
+      el.innerHTML = `<div class="he-card"><div class="he-place">${place}º</div><div class="he-sub">${hv.circuit.name} · ${formatTime(time)}</div><ol>${rows}</ol><div class="he-btns">${room.isHost ? '<button type="button" class="primary" data-a="again">↻ Otra carrera</button><button type="button" class="secondary" data-a="lobby">Volver a la sala</button>' : '<p class="muted">Esperando a que el anfitrión elija…</p>'}</div></div>`;
+      el.querySelector('[data-a="again"]')?.addEventListener('click', () => {
+        el.remove();
+        void room.startRound(5000);
+      });
+      el.querySelector('[data-a="lobby"]')?.addEventListener('click', () => {
+        el.remove();
+        void room.backToLobby();
+      });
+      document.body.append(el);
+      return;
+    }
     el.innerHTML = `<div class="he-card"><div class="he-place">${place}º</div><div class="he-sub">${hv.circuit.name} · ${formatTime(time)}</div><ol>${rows}</ol><div class="he-btns"><button type="button" class="secondary" data-a="again">↻ Repetir pista</button><button type="button" class="secondary" data-a="next">➜ Otra pista<small>${next.name}</small></button><button type="button" class="primary" data-a="free">✈ Volar libre</button></div></div>`;
     el.querySelectorAll<HTMLElement>('[data-a]').forEach((b) =>
       b.addEventListener('click', () => {
@@ -1048,6 +1069,8 @@ class Game {
         this.hud.toast('⚠ ¡Embudo! La pista se estrecha', 1300);
       } else if (e.type === 'shot') {
         this.audio.shot();
+        // A otro jugador: el impacto le llega por la red
+        if (e.to && this.room) this.room.sendEvent(e.to, 'hit', Math.round((e.dmg ?? 0.12) * 100));
         if (e.hit) {
           this.audio.hitMarker();
           this.fx.sparks(e.at, null, 10, 30);
@@ -1087,6 +1110,15 @@ class Game {
     }
     // Rivales dañados por los disparos: un poco de humo (más oscuro cuanto más tocados)
     for (const r of hv.racers) if (!r.player && r.fl && r.dmg > 0.05) this.fx.damageTrail(r.fl.pos, Math.max(0.32, 0.58 - r.dmg * 0.35), dt);
+    // Sala: mi nave a los demás ~10 veces por segundo
+    if (this.room) {
+      this.hoverNetT -= dt;
+      if (this.hoverNetT <= 0) {
+        this.hoverNetT = 0.1;
+        const me = hv.me;
+        this.room.sendHover({ s: me.s, u: me.u, l: me.lap, p: me.psi, h: me.h, v: me.v + me.padBoost, d: me.dmg, f: me.finished ?? undefined });
+      }
+    }
     hv.decorate(dt, this.camera);
     this.updateSpeedLines(f.speedKmh);
     this.updateHoverBoard(hv);
@@ -2979,6 +3011,15 @@ class Game {
   }
 
   private onNetEvent(e: NetEvent) {
+    // Rasante GP: un disparo de otro jugador daña mi nave (más lenta y con humo, nunca se destruye)
+    if (this.hover && e.type === 'hit') {
+      const me = this.hover.me;
+      me.dmg = Math.min(0.75, me.dmg + e.v / 100);
+      this.rig.addShake(0.5);
+      this.audio.damaged();
+      this.hud.toast(`💥 ¡${this.room?.players.get(e.from)?.name ?? 'Alguien'} te ha dado!`, 1000);
+      return;
+    }
     const room = this.room;
     const from = room?.players.get(e.from)?.name ?? 'Alguien';
     const other = this.remotes.get(e.from)?.target;
@@ -3135,6 +3176,7 @@ class Game {
 
     if (this.room) {
       this.remotes.update(dt, this.room.serverNow(), this.time, this.guns, this.fx);
+      if (this.hover) for (const p of this.remotes.map.values()) p.jet.group.visible = false;
       for (const p of this.remotes.map.values()) {
         const on = p.target.flares === true;
         if (on && !this.remoteFlares.has(p.uid)) this.missiles.cosmeticFlares(p.target.pos, p.target.vel);
@@ -5715,7 +5757,8 @@ class Game {
 
   private async createRoom() {
     const mode = ($<HTMLSelectElement>('mp-mode').value as RoomMode) || 'free';
-    const course = mode === 'war' ? $<HTMLSelectElement>('mp-war').value || WAR_MISSIONS[0].id : $<HTMLSelectElement>('mp-course').value || COURSES[0].id;
+    const course = mode === 'war' ? $<HTMLSelectElement>('mp-war').value || WAR_MISSIONS[0].id : mode === 'hover' ? `h${$<HTMLSelectElement>('mp-hcirc').value || 0}` : $<HTMLSelectElement>('mp-course').value || COURSES[0].id;
+    if (mode === 'hover' && this.stage.open) this.loadStage(getStage('metropolis'));
     if (mode === 'war') {
       const wm = warMission(course);
       if (wm && wm.stage !== this.stage.id) this.loadStage(getStage(wm.stage));
@@ -5826,6 +5869,7 @@ class Game {
     };
     room.onState = (uid, s) => this.remotes.state(uid, s);
     room.onEvent = (e) => this.onNetEvent(e);
+    room.onHover = (uid, st) => this.hover?.applyNet(uid, st);
     room.onResults = () => {
       if (this.screen === 'results') this.renderRoomResults();
     };
@@ -5907,7 +5951,7 @@ class Game {
       return;
     }
     const modeLabel = (r: PublicRoom) =>
-      r.mode === 'race' ? 'Carrera' : r.mode === 'battle' ? `Batalla · ${BATTLE_LABELS[r.bk ?? 'ffa']}` : r.mode === 'war' ? 'Misión de guerra' : 'Vuelo en equipo';
+      r.mode === 'hover' ? 'Rasante GP' : r.mode === 'race' ? 'Carrera' : r.mode === 'battle' ? `Batalla · ${BATTLE_LABELS[r.bk ?? 'ffa']}` : r.mode === 'war' ? 'Misión de guerra' : 'Vuelo en equipo';
     ul.replaceChildren(
       ...list.map((r) => {
         const li = document.createElement('li');
@@ -5922,7 +5966,7 @@ class Game {
         const btn = document.createElement('button');
         btn.className = 'primary small';
         btn.textContent = 'Unirse';
-        btn.disabled = running && r.mode === 'race';
+        btn.disabled = running && (r.mode === 'race' || r.mode === 'hover');
         btn.addEventListener('click', () => {
           $<HTMLInputElement>('mp-code').value = formatCode(r.code);
           void this.joinRoom();
@@ -5960,6 +6004,8 @@ class Game {
     this.renderLobby();
     if (this.screen === 'results') this.updateRoomResultButtons();
     if (m.state === 'lobby') {
+      if (this.hover) this.endModes();
+      document.getElementById('hover-end')?.remove();
       if (this.screen !== 'lobby') this.setScreen('lobby');
       return;
     }
@@ -5980,6 +6026,12 @@ class Game {
         this.startBattle({ kind: m.bk ?? 'ffa', bots: m.bb ?? 2, killLimit: m.bl ?? 10, timeLimit: m.bt ?? 300 }, m.startAt);
       } else if (m.mode === 'war') {
         this.startWar(warMission(m.course) ?? WAR_MISSIONS[0], idx, Math.max(order.length, 1), m.startAt);
+      } else if (m.mode === 'hover') {
+        const humans = order.map((uid) => {
+          const p = room.players.get(uid);
+          return { uid, name: p?.name ?? 'Piloto', color: p?.color ?? 0xffffff, me: uid === room.uid };
+        });
+        this.startHover({ startAt: m.startAt, circuit: Number(m.course.slice(1)) || 0, humans });
       } else {
         this.startCoopFree(idx);
       }
@@ -6067,7 +6119,9 @@ class Game {
     $('lobby-plane-name').textContent = this.progress.plane.name;
     this.renderPlaneStrip('lobby-planes', () => this.renderLobby());
     const host = room.isHost;
-    for (const id of ['lobby-mode', 'lobby-stage', 'lobby-course', 'lobby-bkind', 'lobby-bots', 'lobby-blimit', 'lobby-btime']) ($(id) as HTMLSelectElement).disabled = !host;
+    for (const id of ['lobby-mode', 'lobby-stage', 'lobby-course', 'lobby-hcirc', 'lobby-bkind', 'lobby-bots', 'lobby-blimit', 'lobby-btime']) ($(id) as HTMLSelectElement).disabled = !host;
+    show('lobby-hcirc-field', m.mode === 'hover');
+    if (m.mode === 'hover') $<HTMLSelectElement>('lobby-hcirc').value = String(Number(m.course.slice(1)) || 0);
     $<HTMLSelectElement>('lobby-mode').value = m.mode;
     $<HTMLSelectElement>('lobby-stage').value = m.stage;
     const lc = $<HTMLSelectElement>('lobby-course');
@@ -6090,7 +6144,7 @@ class Game {
     show('btn-team', teamMode);
     show('btn-lobby-start', host);
     show('lobby-wait', !host);
-    $('btn-lobby-start').textContent = m.mode === 'race' ? 'Empezar carrera' : m.mode === 'battle' ? 'Empezar batalla' : m.mode === 'war' ? 'Empezar misión' : 'Empezar vuelo';
+    $('btn-lobby-start').textContent = m.mode === 'race' || m.mode === 'hover' ? 'Empezar carrera' : m.mode === 'battle' ? 'Empezar batalla' : m.mode === 'war' ? 'Empezar misión' : 'Empezar vuelo';
     if (m.state !== 'lobby' && m.mode === 'free') $('lobby-wait').textContent = 'Partida en curso…';
     else $('lobby-wait').textContent = 'Esperando a que el anfitrión empiece…';
   }
@@ -6633,6 +6687,8 @@ class Game {
     for (const sel of [mpCourse, lobbyCourse]) this.fillCourseSelect(sel);
     const lobbyStage = $<HTMLSelectElement>('lobby-stage');
     for (const s of STAGES) if (!s.open) lobbyStage.append(new Option(s.name, s.id));
+    for (const id of ['mp-hcirc', 'lobby-hcirc']) $<HTMLSelectElement>(id).replaceChildren(...CIRCUITS.map((c, i) => new Option(`${c.name} — ${c.desc}`, String(i))));
+    $('lobby-hcirc').addEventListener('change', (e) => void this.room?.setMeta({ course: `h${(e.target as HTMLSelectElement).value}` }));
     for (const id of ['mp-war', 'lobby-war']) {
       const sel = $<HTMLSelectElement>(id);
       sel.replaceChildren(...WAR_MISSIONS.map((wm) => new Option(`${wm.title} (${wm.year})`, wm.id)));
@@ -6646,6 +6702,7 @@ class Game {
       const v = (e.target as HTMLSelectElement).value;
       show('mp-war-field', v === 'war');
       show('mp-course-field', v === 'race');
+      show('mp-hcirc-field', v === 'hover');
       show('mp-battle', v === 'battle');
     });
     $('btn-mp-create').addEventListener('click', () => void this.createRoom());
@@ -6673,7 +6730,8 @@ class Game {
       if (v === 'war') {
         const wm = warMission(room.meta?.course) ?? WAR_MISSIONS[0];
         void room.setMeta({ mode: v, course: wm.id, stage: wm.stage });
-      } else if (room.meta?.mode === 'war') void room.setMeta({ mode: v, course: COURSES[0].id });
+      } else if (v === 'hover') void room.setMeta({ mode: v, course: 'h0' });
+      else if (room.meta?.mode === 'war' || room.meta?.mode === 'hover') void room.setMeta({ mode: v, course: COURSES[0].id });
       else void room.setMeta({ mode: v });
     });
     lobbyStage.addEventListener('change', (e) => void this.room?.setMeta({ stage: (e.target as HTMLSelectElement).value as StageId }));

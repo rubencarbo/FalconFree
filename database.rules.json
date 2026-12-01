@@ -13,7 +13,7 @@
             ".validate": "newData.isString()"
           },
           "mode": {
-            ".validate": "newData.val() === 'free' || newData.val() === 'race' || newData.val() === 'battle' || newData.val() === 'war'"
+            ".validate": "newData.val() === 'free' || newData.val() === 'race' || newData.val() === 'battle' || newData.val() === 'war' || newData.val() === 'hover'"
           },
           "stage": {
             ".validate": "newData.val() === 'metropolis' || newData.val() === 'archipelago' || newData.val() === 'dusk' || newData.val() === 'jungle' || newData.val() === 'warzone' || newData.val() === 'canyon' || newData.val() === 'glacier' || newData.val() === 'cyber' || newData.val() === 'barcelona' || newData.val() === 'madrid' || newData.val() === 'nuevayork' || newData.val() === 'everest' || newData.val() === 'europa'"
@@ -172,6 +172,12 @@
         "pausedMs": {
           ".write": "auth != null && root.child('rooms/' + $code + '/players/' + auth.uid).exists()",
           ".validate": "newData.isNumber() && newData.val() >= 0"
+        },
+        "hv": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid",
+            ".validate": "newData.hasChildren(['s', 'u', 'l', 't']) && newData.child('s').isNumber() && newData.child('u').isNumber() && newData.child('l').isNumber()"
+          }
         }
       }
     },

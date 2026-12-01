@@ -5442,3 +5442,4 @@ body.hovermode #btn-brake {
 #preflight .panel .field {
   width: 100%;
 }
+#hover-end .he-btns p { grid-column: 1 / -1; margin: 6px 0 0; }

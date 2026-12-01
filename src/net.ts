@@ -27,7 +27,7 @@ import type { PlaneVariant } from './jet';
 import type { BossNet } from './boss';
 import { advanceMission, type MissionAction, type MissionNet } from './missions';
 
-export type RoomMode = 'free' | 'race' | 'battle' | 'war';
+export type RoomMode = 'free' | 'race' | 'battle' | 'war' | 'hover';
 export type RoomState = 'lobby' | 'countdown' | 'running';
 
 export interface RoomMeta {
@@ -142,6 +142,27 @@ export interface NetState {
   sm?: 0 | 1;
 }
 
+/** Rasante GP: estado de una nave en la pista (distancia, lado, vuelta…) */
+export interface HoverNet {
+  /** distancia recorrida en la vuelta (m) */
+  s: number;
+  /** posición a lo ancho (m) */
+  u: number;
+  /** vuelta */
+  l: number;
+  /** ángulo respecto a la pista */
+  p: number;
+  /** altura en los saltos */
+  h: number;
+  /** velocidad (m/s) */
+  v: number;
+  /** daños */
+  d: number;
+  /** tiempo de llegada (s) si ha terminado */
+  f?: number;
+  t: number;
+}
+
 export type NetEventType = 'hit' | 'bump' | 'crash' | 'kill' | 'bhit' | 'mlaunch' | 'chat' | 'eject' | 'resc';
 
 export interface NetEvent {
@@ -215,6 +236,8 @@ export class Room {
   onMeta?: (m: RoomMeta) => void;
   onPlayers?: () => void;
   onState?: (uid: string, s: NetState | null) => void;
+  /** Rasante GP: naves de los demás */
+  onHover?: (uid: string, s: HoverNet | null) => void;
   onEvent?: (e: NetEvent) => void;
   onResults?: () => void;
   onRing?: (id: string, uid: string) => void;
@@ -302,7 +325,7 @@ export class Room {
     const players = (playersSnap.val() ?? {}) as Record<string, PlayerInfo>;
     const count = Object.keys(players).filter((k) => k !== uid).length;
     if (count >= MAX_PLAYERS) throw new NetError('La sala está llena.');
-    if (meta.mode === 'race' && meta.state !== 'lobby' && !players[uid]) {
+    if ((meta.mode === 'race' || meta.mode === 'hover') && meta.state !== 'lobby' && !players[uid]) {
       throw new NetError('La carrera ya ha empezado. Espera a que vuelvan a la sala.');
     }
     const others = Object.entries(players).filter(([k]) => k !== uid).map(([, p]) => p);
@@ -358,6 +381,15 @@ export class Room {
       }),
       onChildRemoved(ref(db, `rooms/${this.code}/pos`), (s) => {
         if (s.key !== this.uid) this.onState?.(s.key!, null);
+      }),
+      onChildAdded(ref(db, `rooms/${this.code}/hv`), (s) => {
+        if (s.key !== this.uid) this.onHover?.(s.key!, s.val() as HoverNet);
+      }),
+      onChildChanged(ref(db, `rooms/${this.code}/hv`), (s) => {
+        if (s.key !== this.uid) this.onHover?.(s.key!, s.val() as HoverNet);
+      }),
+      onChildRemoved(ref(db, `rooms/${this.code}/hv`), (s) => {
+        if (s.key !== this.uid) this.onHover?.(s.key!, null);
       }),
       onChildAdded(query(ref(db, `rooms/${this.code}/events`), orderByChild('to'), equalTo(this.uid)), (s) => {
         const e = s.val() as NetEvent;
@@ -675,6 +707,15 @@ export class Room {
     }).catch(() => undefined);
   }
 
+  /** Rasante GP: mi nave en la pista (~10 veces por segundo) */
+  sendHover(h: Omit<HoverNet, 't'>) {
+    if (this.closed) return;
+    const r = (v: number) => Math.round(v * 10) / 10;
+    const o: HoverNet = { s: r(h.s), u: r(h.u), l: h.l, p: Math.round(h.p * 1000) / 1000, h: r(h.h), v: r(h.v), d: Math.round(h.d * 100) / 100, t: Math.round(this.serverNow()) };
+    if (h.f !== undefined) o.f = Math.round(h.f * 1000) / 1000;
+    set(ref(firebase.database()!, `rooms/${this.code}/hv/${this.uid}`), o).catch(() => undefined);
+  }
+
   sendEvent(to: string, type: NetEventType, v: number, b?: string) {
     if (this.closed) return;
     const e: NetEvent = { from: this.uid, to, type, v: Math.round(v * 10) / 10, t: Math.round(this.serverNow()) };
@@ -692,6 +733,7 @@ export class Room {
     if (!this.isHost || !this.meta) return;
     const db = firebase.database()!;
     await remove(ref(db, `rooms/${this.code}/results`));
+    await remove(ref(db, `rooms/${this.code}/hv`)).catch(() => undefined);
     await remove(ref(db, `rooms/${this.code}/rings`)).catch(() => undefined);
     await remove(ref(db, `rooms/${this.code}/score`)).catch(() => undefined);
     await remove(ref(db, `rooms/${this.code}/tagit`)).catch(() => undefined);

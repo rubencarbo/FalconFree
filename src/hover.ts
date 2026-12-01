@@ -239,6 +239,10 @@ export interface Racer {
   dmg: number;
   /** espera hasta el siguiente disparo (s) */
   gunCd: number;
+  /** multijugador: id del jugador al que representa (su nave la mueve la red) */
+  remote?: string;
+  /** multijugador: último estado recibido y hora local de llegada */
+  net?: { s: number; u: number; l: number; p: number; h: number; v: number; d: number; f?: number; t: number };
   /** supertiro de una caja sorpresa: disparos dobles mientras dure (s) */
   superT: number;
   /** ya ha avisado de la franja de recarga en esta pasada */
@@ -256,7 +260,7 @@ export type HoverEvent =
   | { type: 'land'; air: number }
   | { type: 'fall' }
   | { type: 'loop' }
-  | { type: 'shot'; hit: boolean; at: THREE.Vector3 }
+  | { type: 'shot'; hit: boolean; at: THREE.Vector3; to?: string; dmg?: number }
   | { type: 'box'; kind: 'turbo' | 'energia' | 'supertiro' }
   | { type: 'bump' }
   | { type: 'recharge' }
@@ -1185,7 +1189,7 @@ export class HoverRace {
     private scene: THREE.Scene,
     gen: CityGen,
     seed: number,
-    opts: { bots: number; laps: number; name: string; level?: number; circuit?: number },
+    opts: { bots: number; laps: number; name: string; level?: number; circuit?: number; humans?: { uid: string; name: string; color: number; me: boolean }[] },
   ) {
     this.laps = opts.laps;
     const skill0 = opts.level == null ? RIVAL.skill0 : LEVEL_SKILL[opts.level] ?? RIVAL.skill0;
@@ -1198,14 +1202,21 @@ export class HoverRace {
     this.sky = new HoverSky(this.track, seed, gen.stage.sun.dir);
     this.group.add(this.sky.group);
     scene.add(this.group);
-    const total = opts.bots + 1;
-    // Parrilla: dos columnas; el jugador sale el último para tener a quién adelantar
-    for (let i = 0; i < total; i++) {
-      const player = i === total - 1;
+    // Parrilla: dos columnas. Solo: el jugador sale el último para tener a quién adelantar.
+    // Multijugador: cada piloto en su puesto de la sala (sin bots)
+    type Slot = { player: boolean; remote?: { uid: string; name: string; color: number } };
+    const slots: Slot[] = opts.humans ? opts.humans.map((h) => (h.me ? { player: true } : { player: false, remote: h })) : [...Array.from({ length: opts.bots }, () => ({ player: false })), { player: true }];
+    const total = slots.length;
+    // El jugador va siempre el último de la lista (aunque no salga el último)
+    const order = slots.map((sl, i) => ({ sl, i })).sort((a, b) => Number(a.sl.player) - Number(b.sl.player));
+    for (const { sl, i } of order) {
+      const player = sl.player;
+      const rm = sl.remote;
       const row = Math.floor(i / 2);
-      const spec = RIVALS[i % RIVALS.length];
+      const spec = rm ? { name: rm.name, color: rm.color, body: 0x30343c, variant: 'falcon' as PlaneVariant } : RIVALS[i % RIVALS.length];
       const r: Racer = {
-        id: player ? 'me' : `hv${i}`,
+        id: player ? 'me' : rm ? `net:${rm.uid}` : `hv${i}`,
+        remote: rm?.uid,
         name: player ? opts.name : spec.name,
         color: player ? '#4fc3ff' : `#${spec.color.toString(16).padStart(6, '0')}`,
         player,
@@ -1249,7 +1260,52 @@ export class HoverRace {
       }
       this.racers.push(r);
     }
-    this.topSkill = Math.max(...this.racers.filter((r) => !r.player).map((r) => r.skill));
+    this.topSkill = Math.max(...this.racers.filter((r) => !r.player && !r.remote).map((r) => r.skill));
+  }
+
+  /** Multijugador: hora del servidor (para saber cuánto ha avanzado un rival desde su último aviso) */
+  netNow: () => number = () => Date.now();
+
+  /** Multijugador: llega el estado de la nave de otro jugador (null = se ha ido) */
+  applyNet(uid: string, st: Racer['net'] | null) {
+    const r = this.racers.find((x) => x.remote === uid);
+    if (!r) return;
+    if (!st) {
+      r.net = undefined;
+      if (r.jet) r.jet.group.visible = false;
+      if (r.shadow) r.shadow.visible = false;
+      return;
+    }
+    const first = !r.net;
+    r.net = st;
+    if (first) {
+      r.s = st.s;
+      r.lap = st.l;
+      r.u = st.u;
+    }
+  }
+
+  /** Multijugador: la nave de otro jugador sigue lo que manda la red (con un poco de previsión) */
+  private followNet(r: Racer, dt: number) {
+    const n = r.net;
+    if (!n) return;
+    const L = this.track.length;
+    const age = THREE.MathUtils.clamp((this.netNow() - n.t) / 1000, 0, 0.6);
+    const target = n.l * L + n.s + n.v * Math.cos(n.p) * age;
+    let cur = r.lap * L + r.s;
+    if (Math.abs(target - cur) > 90) cur = target;
+    else cur += (target - cur) * Math.min(1, dt * 8);
+    r.lap = Math.floor(cur / L);
+    r.s = cur - r.lap * L;
+    r.u += (n.u - r.u) * Math.min(1, dt * 8);
+    r.psi = n.p;
+    r.h = n.h;
+    r.air = n.h > 0.05;
+    r.v = n.v;
+    r.padBoost = 0;
+    r.dmg = n.d;
+    r.steer = 0;
+    r.finished = n.f ?? null;
   }
 
   get me() {
@@ -1322,6 +1378,10 @@ export class HoverRace {
     const L = this.track.length;
     const limAt = (s: number) => halfAt(this.track, s) - SHIP_R - 0.6;
     for (const r of this.racers) {
+      if (r.remote) {
+        this.followNet(r, dt);
+        continue;
+      }
       const k = curvAt(this.track, r.s);
       // Ancho disponible aquí (en los embudos, menos)
       const lim = limAt(r.s);
@@ -1359,11 +1419,12 @@ export class HoverRace {
           const from = f.pos.clone();
           const at = best?.fl ? best.fl.pos.clone() : frameAt(this.track, r.s + 160, this.tmp).p.clone().addScaledVector(this.tmp.r, r.u + 160 * Math.tan(r.psi)).addScaledVector(this.tmp.u, HOVER);
           if (best) {
-            best.dmg = Math.min(0.75, best.dmg + (r.superT > 0 ? 0.25 : 0.12));
+            // A otro jugador el daño se le manda por la red (su juego lo aplica)
+            if (!best.remote) best.dmg = Math.min(0.75, best.dmg + (r.superT > 0 ? 0.25 : 0.12));
             best.psi += (Math.random() - 0.5) * 0.03;
           }
           this.beam(from, at);
-          ev.push({ type: 'shot', hit: !!best, at });
+          ev.push({ type: 'shot', hit: !!best, at, to: best?.remote, dmg: r.superT > 0 ? 0.25 : 0.12 });
         }
       } else {
         // Trazada: por dentro de las curvas que vienen, cada rival en su carril, y adelantando por el hueco libre
@@ -1603,7 +1664,9 @@ export class HoverRace {
         if (r.lap >= this.laps && r.finished === null) {
           r.finished = this.time;
           this.finishedCount++;
-          if (r.player) ev.push({ type: 'finish', place: this.finishedCount, time: this.time });
+          // Puesto: los que ya habían llegado antes (rivales y otros jugadores)
+          const place = 1 + this.racers.filter((o) => o !== r && o.finished !== null && o.finished <= this.time).length;
+          if (r.player) ev.push({ type: 'finish', place, time: this.time });
         } else if (r.player && r.lap < this.laps) ev.push({ type: 'lap', lap: r.lap + 1, time: this.time });
       }
     }
