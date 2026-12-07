@@ -4858,23 +4858,26 @@ class Game {
     this.rainbowT = 5;
     this.audio.boostRing();
     this.hud.toast('¡Despegue mágico!', 1200);
+    // Cada despegue del santuario enciende un minuto de cielo de aurora
+    if (this.aurora) this.auroraT = Math.max(this.auroraT, 60);
+    else this.startAurora(60);
     this.timer.update();
   }
 
   private renderWonders() {
+    // Una sola mejora por aterrizaje: elegir tiene peso y el panel se cierra rápido
     const W: { id: string; icon: string; name: string; desc: string }[] = [
-      { id: 'tree', icon: '🌳', name: 'Despertar el árbol de luz', desc: 'Sus hojas brillan y te da su bendición: +50 % de blindaje y regeneración durante 3 minutos.' },
-      { id: 'birds', icon: '🕊️', name: 'Llamar a las aves de luz', desc: 'Tres aves luminosas te escoltan 3 minutos y disparan rayos de luz a drones, globos y enemigos.' },
-      { id: 'aurora', icon: '🌌', name: 'Cielo de aurora', desc: 'Cae la noche y el cielo se llena de auroras boreales y estrellas durante 2 minutos.' },
-      { id: 'paint', icon: '🎨', name: 'Pintura viva', desc: 'Tu avión cambia de color como un arcoíris hasta que vuelvas a aterrizar.' },
-      { id: 'well', icon: '🪙', name: 'Pozo de los deseos (50 créditos)', desc: 'Lanza una moneda: créditos, turbo infinito, una pieza legendaria revelada… o nada.' },
+      { id: 'tree', icon: '🛡️', name: 'Escudo Ancestral', desc: '+50 % de blindaje y autorreparación durante 3 minutos.' },
+      { id: 'birds', icon: '🔥', name: 'Escuadrón Fénix', desc: 'Tres aves de luz te escoltan 3 minutos y abaten drones, globos y enemigos.' },
+      { id: 'well', icon: '🎰', name: 'Ruleta de la Fortuna · 50 créditos', desc: 'Premio al azar: 250 créditos, turbo infinito, una pieza legendaria en el radar… o nada.' },
     ];
+    const chosen = this.usedWonders.size > 0;
     $('wonder-list').replaceChildren(
       ...W.map((w) => {
         const b = document.createElement('button');
         const used = this.usedWonders.has(w.id);
         b.className = `wonder${used ? ' used' : ''}`;
-        b.disabled = used || (w.id === 'well' && this.progress.p.credits < 50);
+        b.disabled = chosen || (w.id === 'well' && this.progress.p.credits < 50);
         b.innerHTML = '<span class="wi"></span><b></b><small></small>';
         (b.querySelector('.wi') as HTMLElement).textContent = w.icon;
         (b.querySelector('b') as HTMLElement).textContent = w.name;
@@ -4887,7 +4890,7 @@ class Game {
 
   private useWonder(id: string) {
     const realm = this.landed;
-    if (!realm || this.usedWonders.has(id)) return;
+    if (!realm || this.usedWonders.size > 0) return;
     this.usedWonders.add(id);
     Haptic.pickup();
     const f = this.flight;
@@ -4898,23 +4901,14 @@ class Game {
         this.maxHp = Math.round(100 * this.progress.modifiers.armor * 1.5);
         this.hp = this.maxHp;
         this.audio.gate(true);
-        this.hud.split('🌳 BENDICIÓN DEL ÁRBOL: +50 % BLINDAJE', 'good');
+        this.hud.split('🛡️ ESCUDO ANCESTRAL: +50 % BLINDAJE', 'good');
         break;
       case 'birds':
         this.birds?.dispose();
         this.birds = new LightBirds(this.scene, f.pos);
         this.birdsT = 180;
         this.audio.ring();
-        this.hud.split('🕊️ LAS AVES DE LUZ TE ACOMPAÑAN', 'good');
-        break;
-      case 'aurora':
-        this.startAurora(120);
-        this.hud.split('🌌 CIELO DE AURORA', 'good');
-        break;
-      case 'paint':
-        this.jet.shimmer = true;
-        this.audio.boostRing();
-        this.hud.split('🎨 PINTURA VIVA', 'good');
+        this.hud.split('🔥 ¡ESCUADRÓN FÉNIX EN FORMACIÓN!', 'good');
         break;
       case 'well': {
         if (this.progress.p.credits < 50) {
@@ -4926,20 +4920,20 @@ class Game {
         const r = Math.random();
         if (r < 0.35) {
           this.earn(250);
-          this.hud.split('🪙 ¡EL POZO TE REGALA 250 CRÉDITOS!', 'good');
+          this.hud.split('🎰 ¡PREMIO GORDO: 250 CRÉDITOS!', 'good');
           this.audio.gate(true);
         } else if (r < 0.6) {
           this.turbo = 45;
-          this.hud.split('🪙 ¡TURBO INFINITO 45 s AL DESPEGAR!', 'good');
+          this.hud.split('🎰 ¡TURBO INFINITO 45 s AL DESPEGAR!', 'good');
           this.audio.boostRing();
         } else if (r < 0.8) {
           const p = this.skyfun?.revealPiece(f.pos);
-          this.hud.split(p ? '🪙 UNA PIEZA LEGENDARIA SE REVELA EN EL RADAR (?)' : '🪙 YA TIENES TODAS LAS PIEZAS DE ESTE ESCENARIO: +100', 'good');
+          this.hud.split(p ? '🎰 ¡PIEZA LEGENDARIA REVELADA EN EL RADAR (?)!' : '🎰 YA TIENES TODAS LAS PIEZAS DE ESTE ESCENARIO: +100', 'good');
           if (!p) this.earn(100);
           this.audio.ring();
         } else {
           this.earn(10);
-          this.hud.split('🪙 EL POZO SE RÍE… (te devuelve 10 créditos)', 'neutral');
+          this.hud.split('🎰 SIN PREMIO ESTA VEZ… (recuperas 10 créditos)', 'neutral');
           this.audio.empty();
         }
         break;
@@ -4982,7 +4976,7 @@ class Game {
       if (this.blessT <= 0) {
         this.maxHp = Math.round(100 * this.progress.modifiers.armor);
         this.hp = Math.min(this.hp, this.maxHp);
-        this.hud.toast('La bendición del árbol se desvanece', 1500);
+        this.hud.toast('El Escudo Ancestral se agota', 1500);
       }
     }
     // Aves de luz
@@ -4992,7 +4986,7 @@ class Game {
       if (this.birdsT <= 0) {
         this.birds.dispose();
         this.birds = null;
-        this.hud.toast('Las aves de luz se marchan', 1500);
+        this.hud.toast('El Escuadrón Fénix se retira', 1500);
       }
     }
     // Aurora

@@ -4126,6 +4126,11 @@ html.standalone .install {
   opacity: 0.45;
 }
 
+.wonder.used:disabled {
+  opacity: 1;
+  border-color: var(--green);
+}
+
 .wonder.used b::after {
   content: ' ✔';
   color: var(--green);
