@@ -44,7 +44,8 @@ const TOON_SHADER = {
       float z = rawDepth(vUv);
       bool sky = z >= 0.99999;
       float d = linDepth(z);
-      vec2 t = uInk / uRes;
+      // Tinta más gruesa en lo cercano (tu nave, los rivales, el escenario a tu lado)
+      vec2 t = uInk * (1.0 + 1.3 * (1.0 - smoothstep(30.0, 220.0, d))) / uRes;
 
       // --- Silueta: salto de profundidad relativo con los vecinos (cruz de 4 + diagonales)
       float dl = linDepth(rawDepth(vUv - vec2(t.x, 0.0)));
@@ -72,12 +73,13 @@ const TOON_SHADER = {
 
       if (!sky) {
         // --- Cel-shading: la luminosidad en 4 bandas planas, conservando el color
-        float bands = 4.0;
+        // (la luz ya viene en escalones de los materiales «toon»: aquí solo se aplanan algo los degradados)
+        float bands = 5.0;
         // Redondeo al tono más cercano (la imagen no se oscurece) con un borde de banda algo suave
         float x = lc * bands;
         float q = (floor(x) + smoothstep(0.42, 0.58, fract(x))) / bands;
         q = max(q, 0.1);
-        c *= q / max(lc, 0.02);
+        c = mix(c, c * (q / max(lc, 0.02)), 0.55);
         // Colores de cómic: más saturados
         float l2 = lum(c);
         c = mix(vec3(l2), c, 1.3);
@@ -117,5 +119,123 @@ export function enableComposerDepth(composer: EffectComposer) {
     dt.type = THREE.UnsignedIntType;
     rt.depthTexture = dt;
     rt.depthBuffer = true;
+  }
+}
+
+/**
+ * Materiales de cómic: mientras el estilo está activo, los materiales con luz (Lambert) de la escena
+ * se cambian por materiales «toon» con la luz del sol en 3 escalones nítidos. Los colores que el juego
+ * cambia sobre la marcha (pintura arcoíris, daños, luces de noche) se copian cada fotograma.
+ * Al apagar el estilo se devuelven los originales.
+ */
+export class ToonMaterials {
+  private gradient: THREE.DataTexture;
+  private pairs = new Map<THREE.MeshLambertMaterial, THREE.MeshToonMaterial>();
+  private swapped = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+  private scanT = 0;
+  active = false;
+
+  constructor(private scene: THREE.Scene) {
+    // Sombra, media luz y luz plena
+    const data = new Uint8Array([110, 110, 110, 255, 185, 185, 185, 255, 255, 255, 255, 255]);
+    this.gradient = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
+    this.gradient.minFilter = THREE.NearestFilter;
+    this.gradient.magFilter = THREE.NearestFilter;
+    this.gradient.generateMipmaps = false;
+    this.gradient.needsUpdate = true;
+  }
+
+  private toonOf(m: THREE.MeshLambertMaterial) {
+    let t = this.pairs.get(m);
+    if (!t) {
+      t = new THREE.MeshToonMaterial({ gradientMap: this.gradient });
+      // Propiedades comunes (transparencia, polygon offset, caras, profundidad…) y las de color y luz
+      THREE.Material.prototype.copy.call(t, m);
+      t.color.copy(m.color);
+      t.map = m.map;
+      t.emissive.copy(m.emissive);
+      t.emissiveMap = m.emissiveMap;
+      t.emissiveIntensity = m.emissiveIntensity;
+      t.alphaMap = m.alphaMap;
+      t.fog = m.fog;
+      t.wireframe = m.wireframe;
+      // Retoques de shader propios (ventanas, hologramas, nubes, humo): los mismos trozos existen en el toon
+      t.onBeforeCompile = m.onBeforeCompile;
+      t.customProgramCacheKey = m.customProgramCacheKey;
+      t.defines = m.defines ? { ...m.defines } : t.defines;
+      this.pairs.set(m, t);
+    }
+    return t;
+  }
+
+  private swap(o: THREE.Object3D) {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    // (si el juego le ha puesto otro material Lambert, se vuelve a cambiar y se recuerda el nuevo)
+    const mat = mesh.material;
+    const isL = (x: THREE.Material): x is THREE.MeshLambertMaterial => (x as THREE.MeshLambertMaterial).isMeshLambertMaterial === true;
+    if (Array.isArray(mat)) {
+      if (!mat.some(isL)) return;
+      this.swapped.set(mesh, mat);
+      mesh.material = mat.map((x) => (isL(x) ? this.toonOf(x) : x));
+    } else if (isL(mat)) {
+      this.swapped.set(mesh, mat);
+      mesh.material = this.toonOf(mat);
+    }
+  }
+
+  /** Cada fotograma: busca objetos nuevos (dos veces por segundo) y copia los cambios de color */
+  update(dt: number, on: boolean) {
+    if (on !== this.active) {
+      this.active = on;
+      if (on) this.scanT = 0;
+      else this.restore();
+    }
+    if (!on) return;
+    this.scanT -= dt;
+    if (this.scanT <= 0) {
+      this.scanT = 0.5;
+      this.scene.traverse((o) => this.swap(o));
+      // Objetos que ya no están en la escena y materiales que ya nadie usa: se olvidan
+      const used = new Set<THREE.Material>();
+      for (const [m, orig] of this.swapped) {
+        if (!m.parent) this.swapped.delete(m);
+        else for (const x of Array.isArray(orig) ? orig : [orig]) used.add(x);
+      }
+      for (const [l, t] of this.pairs) {
+        if (used.has(l)) continue;
+        t.dispose();
+        this.pairs.delete(l);
+      }
+    }
+    for (const [l, t] of this.pairs) {
+      t.color.copy(l.color);
+      t.emissive.copy(l.emissive);
+      t.emissiveIntensity = l.emissiveIntensity;
+      t.opacity = l.opacity;
+      t.visible = l.visible;
+      if (t.map !== l.map || t.emissiveMap !== l.emissiveMap) {
+        t.map = l.map;
+        t.emissiveMap = l.emissiveMap;
+        t.needsUpdate = true;
+      }
+      if (t.transparent !== l.transparent) {
+        t.transparent = l.transparent;
+        t.needsUpdate = true;
+      }
+    }
+  }
+
+  /** Vuelve a poner los materiales originales */
+  private restore() {
+    for (const [mesh, mat] of this.swapped) {
+      const cur = mesh.material;
+      // Si el juego le puso otro material mientras tanto, se respeta
+      const ours = Array.isArray(cur) ? cur.some((x) => (x as THREE.MeshToonMaterial).isMeshToonMaterial) : (cur as THREE.MeshToonMaterial).isMeshToonMaterial;
+      if (ours) mesh.material = mat;
+    }
+    this.swapped.clear();
+    for (const t of this.pairs.values()) t.dispose();
+    this.pairs.clear();
   }
 }

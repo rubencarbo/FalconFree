@@ -54,7 +54,7 @@ import { CityEvents } from './events';
 import { SkyFun, type FloatingRealm } from './skyfun';
 import { AuroraSky, LightBirds } from './wonders';
 import { Tutorial } from './tutorial';
-import { ToonPass, enableComposerDepth } from './toon';
+import { ToonPass, ToonMaterials, enableComposerDepth } from './toon';
 import { SkyTraffic } from './traffic';
 import { Parachutes } from './parachute';
 import { StormZone } from './zone';
@@ -505,6 +505,7 @@ class Game {
   private stageListEls: HTMLElement[] = [];
   private pixelPass!: ShaderPass;
   private toonPass!: ToonPass;
+  private toonMats = new ToonMaterials(this.scene);
   private lastInput: FlightInput = { x: 0, y: 0, boost: false, climb: false, fire: false, brake: false };
 
   constructor() {
@@ -3371,6 +3372,8 @@ class Game {
   }
 
   private render(dt: number) {
+    // Estilo cómic: materiales con luz en escalones (fuera de VR, como el resto del estilo)
+    this.toonMats.update(dt, this.settings.toon && !this.xr.active);
     if (this.xr.active) {
       // En VR, sin postprocesado (brillo y estilo píxel no funcionan en estéreo) y desde la cabina
       this.updateXR(dt);
