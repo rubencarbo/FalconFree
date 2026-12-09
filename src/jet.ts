@@ -43,6 +43,8 @@ export class Flight {
   /** Multiplicadores del avión elegido y sus mejoras */
   speedMul = 1;
   agility = 1;
+  /** Ajuste del piloto: <1 más pesado y estable, >1 más sensible y nervioso */
+  handling = 1;
   /**
    * Tirón de emergencia (0..1): cuando el juego detecta un choque inminente y el piloto
    * tira del morro hacia arriba con fuerza, la subida se acentúa.
@@ -98,19 +100,20 @@ export class Flight {
     this.stun = Math.max(0, this.stun - dt);
     this.burst = Math.max(0, this.burst - dt);
     const ctrl = this.stun > 0 ? 0.25 : 1;
+    const ag = this.agility * this.handling;
     input = { ...input, x: input.x * ctrl, y: input.y * ctrl, climb: input.climb && this.stun <= 0 };
     if (this.stun > 0) this.roll += Math.sin(this.stun * 25) * dt * 2;
     // Alabeo: el stick fija el ángulo objetivo, vuelve a nivel al soltar
     const maxRoll = THREE.MathUtils.degToRad(72);
     const targetRoll = -input.x * maxRoll;
-    this.roll += (targetRoll - this.roll) * Math.min(1, dt * 3.2 * this.agility);
+    this.roll += (targetRoll - this.roll) * Math.min(1, dt * 3.2 * ag);
 
     // Cabeceo
     const py = input.climb ? 1 : input.y;
     const pitchRate = 0.95 * (0.6 + 0.4 * Math.min(1, this.speed / (CRUISE_KMH / KMH)));
     const assist = py > 0 ? this.pullUpAssist : 0;
     // Con el tirón de emergencia el morro sube hasta 2,6 veces más rápido y las alas se nivelan
-    this.pitch += py * pitchRate * this.agility * (1 + 1.6 * assist) * dt;
+    this.pitch += py * pitchRate * ag * (1 + 1.6 * assist) * dt;
     if (assist > 0) this.roll *= 1 - Math.min(1, dt * 3 * assist);
     // Ligera recuperación hacia el horizonte sin input
     if (Math.abs(py) < 0.05) this.pitch *= 1 - Math.min(1, dt * 0.25);
@@ -118,7 +121,7 @@ export class Flight {
     this.pitch = THREE.MathUtils.clamp(this.pitch, -maxPitch, maxPitch);
 
     // Giro coordinado por alabeo
-    this.yaw += Math.sin(this.roll) * 0.95 * this.agility * dt;
+    this.yaw += Math.sin(this.roll) * 0.95 * ag * dt;
 
     // Velocidad: empuje + gravedad
     const braking = !!input.brake && this.burst <= 0;

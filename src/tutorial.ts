@@ -57,6 +57,8 @@ export class Tutorial {
     if (this.done) return;
     const s = STEPS[this.i];
     this.stepT += dt;
+    // El cartel se va solo a los 3 s (el botón implicado sigue latiendo); vuelve en el paso siguiente
+    this.el.classList.toggle('tu-hide', this.stepT > 3);
     if (s.test && s.test(input)) this.t += dt;
     const bar = this.el.querySelector('.tu-bar > i') as HTMLElement;
     bar.style.width = `${s.need ? Math.min(100, (this.t / s.need) * 100) : 0}%`;

@@ -289,69 +289,198 @@ button:disabled {
   display: none;
 }
 
-/* Retículo de fijación */
+/* Retículo de fijación: anillo de escaneo que gira, esquinas que se cierran sobre el blanco,
+   arco de progreso y, al fijar, mira roja que late con «BLANCO FIJADO» */
 #lock {
+  --lk: 0;
   position: absolute;
   left: 0;
   top: 0;
   display: none;
-  border: 2px solid rgba(255, 80, 80, 0.85);
-  border-radius: 4px;
   pointer-events: none !important;
-  transition:
-    width 0.1s,
-    height 0.1s;
   will-change: transform;
+  color: #ffb02e;
+  filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.8));
+  z-index: 6;
 }
-
-#lock::before,
-#lock::after {
-  content: '';
+#lock .lk-ring {
   position: absolute;
-  inset: -6px;
-  border: 2px solid transparent;
-  border-top-color: #ff5050;
-  border-bottom-color: #ff5050;
-  border-radius: 6px;
+  inset: -34%;
+  width: 168%;
+  height: 168%;
+  overflow: visible;
+  animation: lk-spin 2.4s linear infinite;
 }
-
-#lock.locked {
-  border-color: #ff3030;
-  box-shadow:
-    0 0 10px rgba(255, 50, 50, 0.6),
-    inset 0 0 10px rgba(255, 50, 50, 0.3);
+#lock .lk-ticks {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-dasharray: 2 7.6;
+  opacity: 0.75;
 }
-
-#lock.locked::after {
-  inset: 40%;
-  border: none;
-  background: #ff3030;
+#lock .lk-prog {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: calc(var(--lk) * 100) 100;
+  transform: rotate(-90deg);
+  transform-origin: 50% 50%;
+}
+#lock .lk-c {
+  position: absolute;
+  width: 30%;
+  height: 30%;
+  border: 3px solid currentColor;
+  transition: inset 0.12s;
+}
+#lock .lk-c.tl {
+  left: 0;
+  top: 0;
+  border-right: none;
+  border-bottom: none;
+}
+#lock .lk-c.tr {
+  right: 0;
+  top: 0;
+  border-left: none;
+  border-bottom: none;
+}
+#lock .lk-c.bl {
+  left: 0;
+  bottom: 0;
+  border-right: none;
+  border-top: none;
+}
+#lock .lk-c.br {
+  right: 0;
+  bottom: 0;
+  border-left: none;
+  border-top: none;
+}
+#lock .lk-x {
+  position: absolute;
+  background: currentColor;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+#lock .lk-x.h {
+  left: -55%;
+  right: -55%;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  background: linear-gradient(90deg, currentColor 0 30%, transparent 30% 70%, currentColor 70%);
+}
+#lock .lk-x.v {
+  top: -55%;
+  bottom: -55%;
+  left: 50%;
+  width: 2px;
+  margin-left: -1px;
+  background: linear-gradient(180deg, currentColor 0 30%, transparent 30% 70%, currentColor 70%);
+}
+#lock .lk-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
   border-radius: 50%;
+  background: currentColor;
+  opacity: 0;
 }
-
+#lock-state {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-bottom: 26%;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+  color: currentColor;
+  text-shadow: 0 1px 2px #000;
+}
 #lock-name {
   position: absolute;
   top: 100%;
   left: 50%;
   transform: translateX(-50%);
-  margin-top: 6px;
+  margin-top: 26%;
+  padding: 1px 7px;
   font-size: 11px;
-  font-weight: 700;
-  color: #ff8080;
+  font-weight: 800;
+  color: #fff;
   white-space: nowrap;
+  background: rgba(20, 6, 6, 0.7);
+  border: 1px solid currentColor;
+  border-radius: 3px;
   text-shadow: 0 1px 2px #000;
 }
-
-#lock.locked #lock-name {
-  padding: 1px 6px;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  color: #9dffb0;
-  background: rgba(8, 40, 20, 0.78);
-  border: 1px solid #4ce07a;
+/* Fijado: rojo, la mira se cierra, cruz de tiro y destello */
+#lock.locked {
+  color: #ff2a2a;
+  filter: drop-shadow(0 0 6px rgba(255, 30, 30, 0.85));
+  animation: lk-pulse 0.5s ease-in-out infinite alternate;
+}
+#lock.locked .lk-ring {
+  animation-duration: 0.9s;
+  animation-direction: reverse;
+}
+#lock.locked .lk-c {
+  border-width: 4px;
+}
+#lock.locked .lk-x,
+#lock.locked .lk-dot {
+  opacity: 1;
+}
+#lock.locked #lock-state {
+  font-size: 13px;
+  padding: 2px 8px;
+  color: #fff;
+  background: #d01818;
   border-radius: 3px;
   text-shadow: none;
+  animation: lk-blink 0.35s steps(2) infinite;
+}
+#lock.flash::after {
+  content: '';
+  position: absolute;
+  inset: -80%;
+  border: 3px solid #ff3030;
+  border-radius: 50%;
+  animation: lk-flash 0.45s ease-out forwards;
+}
+@keyframes lk-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes lk-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.78;
+  }
+}
+@keyframes lk-blink {
+  50% {
+    opacity: 0.55;
+  }
+}
+@keyframes lk-flash {
+  from {
+    transform: scale(0.4);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.4);
+    opacity: 0;
+  }
 }
 
 /* Marcador de impacto */
@@ -5704,4 +5833,31 @@ body.hovermode #btn-brake {
 }
 #hud.tutorial-on #top-msgs {
   visibility: hidden;
+}
+
+/* Cartel del tutorial: desaparece solo a los 3 s */
+#tutorial {
+  transition:
+    opacity 0.4s,
+    transform 0.4s;
+}
+#tutorial.tu-hide {
+  opacity: 0;
+  pointer-events: none !important;
+}
+/* Chuleta de teclas: se ve 3 s al empezar y se va */
+#keys-hint {
+  transition: opacity 0.6s;
+}
+#keys-hint.gone {
+  opacity: 0;
+}
+
+/* Ajuste de respuesta del avión: extremos explicados */
+.field.slider .hl-ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
 }

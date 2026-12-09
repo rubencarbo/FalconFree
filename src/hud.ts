@@ -72,6 +72,9 @@ export class Hud {
   private ammoText = $('hud-ammo-text');
   private lockEl = $('lock');
   private lockName = $('lock-name');
+  private lockState = $('lock-state');
+  /** Al completar la fijación */
+  onLocked?: () => void;
   private hitEl = $('hitmarker');
   private navLabel = $('ring-label');
   private timerEl = $('race-timer');
@@ -158,13 +161,26 @@ export class Hud {
     }
     const sx = ((p.x + 1) / 2) * window.innerWidth;
     const sy = ((1 - p.y) / 2) * window.innerHeight;
-    const size = 70 - d.lockStrength * 26;
+    const k = Math.max(0, Math.min(1, d.lockStrength));
+    const locked = k >= 1;
+    // La mira se cierra sobre el blanco mientras se fija
+    const size = 84 - k * 34;
     this.lockEl.style.display = 'block';
     this.lockEl.style.transform = `translate(${sx - size / 2}px, ${sy - size / 2}px)`;
     this.lockEl.style.width = this.lockEl.style.height = `${size}px`;
-    this.lockEl.classList.toggle('locked', d.lockStrength >= 1);
-    // Etiqueta bajo el retículo: «FIJADO» al completar la fijación, nombre y distancia
-    const parts = [d.lockStrength >= 1 ? 'FIJADO' : '', d.lockName ?? '', d.lockDist ? `${Math.round(d.lockDist)} m` : ''];
+    this.lockEl.style.setProperty('--lk', k.toFixed(3));
+    if (locked !== this.lockEl.classList.contains('locked')) {
+      this.lockEl.classList.toggle('locked', locked);
+      if (locked) {
+        // Destello y pitido de «fijado»
+        this.lockEl.classList.remove('flash');
+        void this.lockEl.offsetWidth;
+        this.lockEl.classList.add('flash');
+        this.onLocked?.();
+      }
+    }
+    this.lockState.textContent = locked ? '◆ BLANCO FIJADO ◆' : `FIJANDO ${Math.round(k * 100)}%`;
+    const parts = [d.lockName ?? '', d.lockDist ? `${Math.round(d.lockDist)} m` : ''];
     this.lockName.textContent = parts.filter(Boolean).join(' · ');
   }
 

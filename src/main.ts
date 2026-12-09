@@ -574,6 +574,10 @@ class Game {
     this.input.onFlare = () => this.fireFlares();
     this.input.onResetRoute = () => this.resetToRoute();
     this.hud.onLock = () => this.audio.lockOn();
+    this.hud.onLocked = () => {
+      this.audio.lockedOn();
+      Haptic.pickup();
+    };
     this.setupXR();
 
     this.season = new Season(this.progress, {
@@ -1433,7 +1437,7 @@ class Game {
     const M = this.missions!;
     if (m.lvl !== this.missionHudLvl) {
       this.missionHudLvl = m.lvl;
-      this.missionInfoUntil = this.time + 5;
+      this.missionInfoUntil = this.time + 3;
     }
     const i = MISSION_INFO[m.kind];
     $('mission-icon').textContent = i.icon;
@@ -2351,6 +2355,7 @@ class Game {
     if (s !== 'playing') this.toggleChat(false);
     if (s === 'menu' && this.cloud.enabled) void this.cloud.save(this.pilotName(), () => this.progress.flush(), false);
     if (s === 'playing' && this.mode !== 'hover') $('keys-hint').textContent = this.keysHint();
+    if (s === 'playing') this.flashKeysHint();
     this.updateViewButton();
     this.layoutControls();
   }
@@ -3262,6 +3267,15 @@ class Game {
   private fpsN = 0;
   private fpsT = 0;
   /** Medidor de FPS: media de cada medio segundo, en verde/amarillo/rojo */
+  private keysHintTimer = 0;
+  /** La chuleta de teclas solo se ve 3 s al empezar a volar (en pantalla molesta) */
+  private flashKeysHint() {
+    const el = $('keys-hint');
+    el.classList.remove('gone');
+    clearTimeout(this.keysHintTimer);
+    this.keysHintTimer = window.setTimeout(() => el.classList.add('gone'), 3000);
+  }
+
   private updateFps(rawDt: number) {
     if (!this.settings.fps) return;
     this.fpsN++;
@@ -5565,8 +5579,10 @@ class Game {
     const tags = [];
     if (this.screen === 'playing' || this.screen === 'results') {
       const others: Target[] = this.hover ? [] : [...this.remotes.targets(), ...this.bots.map((b) => b.target)];
+      // El blanco al que apuntamos ya lleva su nombre en la mira: sin etiqueta encima que la tape
+      const aimed = this.alive ? this.guns.lock : null;
       for (const t of others) {
-        if (!t.alive) continue;
+        if (!t.alive || t === aimed) continue;
         const pi = this.pilotInfo(t.id);
         const tagMode = this.battle?.config.kind === 'tag';
         const enemy = tagMode ? t.id === this.battle!.it : this.battle ? this.battle.enemies(this.myId, t.id) : false;
@@ -6301,6 +6317,7 @@ class Game {
     const s = this.settings;
     this.input.invertY = s.invertY;
     this.input.sensitivity = s.sensitivity;
+    this.flight.handling = s.handling;
     this.audio.setMuted(s.muted);
     this.audio.muted = s.muted;
     setHaptics(s.vibration);
@@ -7007,6 +7024,13 @@ class Game {
       this.persist();
       this.renderTrailSettings();
     });
+    const hand = $<HTMLInputElement>('set-handling');
+    hand.addEventListener('input', () => {
+      this.settings.handling = Number(hand.value) / 100;
+      $('set-handling-val').textContent = handlingLabel(this.settings.handling);
+      this.flight.handling = this.settings.handling;
+      this.persist();
+    });
     const sens = $<HTMLInputElement>('set-sensitivity');
     sens.addEventListener('input', () => {
       this.settings.sensitivity = Number(sens.value) / 100;
@@ -7229,6 +7253,8 @@ class Game {
     $('set-tilt-val').textContent = `${s.camTilt} %`;
     set('set-voice', s.voice, 'Sí', 'No');
     this.renderTrailSettings();
+    $<HTMLInputElement>('set-handling').value = String(Math.round(s.handling * 100));
+    $('set-handling-val').textContent = handlingLabel(s.handling);
     $<HTMLInputElement>('set-sensitivity').value = String(Math.round(s.sensitivity * 100));
     $('set-sensitivity-val').textContent = `${Math.round(s.sensitivity * 100)} %`;
     this.renderCloud();
@@ -7847,3 +7873,13 @@ function selectText(el: HTMLElement) {
 
 const game = new Game();
 if (import.meta.env.DEV) (window as unknown as { __ff: Game }).__ff = game;
+
+/** Nombre del ajuste de respuesta del avión */
+function handlingLabel(h: number) {
+  const pct = `${Math.round(h * 100)} %`;
+  if (h < 0.75) return `Muy pesado · ${pct}`;
+  if (h < 0.95) return `Pesado · ${pct}`;
+  if (h <= 1.05) return `Normal · ${pct}`;
+  if (h <= 1.3) return `Ágil · ${pct}`;
+  return `Nervioso · ${pct}`;
+}

@@ -39,6 +39,8 @@ export interface Settings {
   fps: boolean;
   /** 0.5 .. 1.5 */
   sensitivity: number;
+  /** Respuesta del avión: 0,6 pesado … 1,6 nervioso */
+  handling: number;
   aimAssist: boolean;
   /** Calidad gráfica: automática o fija */
   quality: QualitySetting;
@@ -106,6 +108,7 @@ function defaults(): Settings {
     music: true,
     fps: false,
     sensitivity: 1,
+    handling: 1,
     aimAssist: true,
     quality: 'auto',
     weather: true,
@@ -151,6 +154,7 @@ export function loadSettings(): Settings {
       music: s.music ?? true,
       fps: s.fps ?? false,
       sensitivity: clamp(Number(s.sensitivity ?? 1), 0.5, 1.5),
+      handling: clamp(Number(s.handling ?? 1), 0.6, 1.6) || 1,
       aimAssist: s.aimAssist ?? true,
       quality: (['auto', 'low', 'medium', 'high'] as const).includes(s.quality as QualitySetting) ? (s.quality as QualitySetting) : d.quality,
       weather: s.weather ?? true,

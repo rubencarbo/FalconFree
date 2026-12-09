@@ -33,8 +33,8 @@ interface CourseDef {
 }
 
 export const COURSES: Record<CourseKind, CourseDef> = {
-  espiral: { name: 'Espiral Vórtice', rail: true, color: 0x7a6bff, css: '#9b8cff', label: '@', time: 0, pts: 400, credits: 25, hint: 'Entra por el aro grande de arriba: el vórtice te atrapa' },
-  sacacorchos: { name: 'Sacacorchos', rail: true, color: 0x22d4c0, css: '#3fe6d2', label: 'S', time: 0, pts: 350, credits: 20, hint: 'Cruza el primer aro y déjate llevar dando vueltas' },
+  espiral: { name: 'Espiral Vórtice', rail: true, color: 0x7a6bff, css: '#9b8cff', label: '@', time: 0, pts: 400, credits: 25, hint: 'Entra recto por el centro del aro grande de arriba y el vórtice te atrapa' },
+  sacacorchos: { name: 'Sacacorchos', rail: true, color: 0x22d4c0, css: '#3fe6d2', label: 'S', time: 0, pts: 350, credits: 20, hint: 'Entra recto por el centro del primer aro y déjate llevar dando vueltas' },
   slalom: { name: 'Slalom de aros', rail: false, color: 0xff9a2a, css: '#ffae4a', label: 'Z', time: 16, pts: 260, credits: 15, hint: 'Zigzag: pasa los aros en orden antes de que acabe el tiempo' },
   escalera: { name: 'Escalera al cielo', rail: false, color: 0x6ee06a, css: '#7ef07a', label: 'E', time: 14, pts: 280, credits: 18, hint: 'Sube por los aros, cada vez más pequeños, hasta el dorado' },
   lanzadera: { name: 'Lanzadera turbo', rail: false, color: 0xff4a4a, css: '#ff6a6a', label: 'T', time: 10, pts: 220, credits: 12, hint: 'Cada aro rojo te da un acelerón; el último, un supersalto' },
@@ -66,15 +66,17 @@ const _m = new THREE.Matrix4();
 const _e = new THREE.Euler();
 
 /** ¿El segmento prev→cur cruza el aro (dentro de su radio + margen)? */
-function crosses(mesh: THREE.Object3D, radius: number, prev: THREE.Vector3, cur: THREE.Vector3) {
+function crosses(mesh: THREE.Object3D, radius: number, prev: THREE.Vector3, cur: THREE.Vector3, slack = 9, frontOnly = false) {
   _inv.copy(mesh.matrixWorld).invert();
   const a = _a.copy(prev).applyMatrix4(_inv);
   const b = _b.copy(cur).applyMatrix4(_inv);
   if ((a.z > 0 && b.z > 0) || (a.z < 0 && b.z < 0)) return false;
+  // Solo de delante hacia atrás (en el sentido del circuito)
+  if (frontOnly && !(a.z <= 0 && b.z >= 0)) return false;
   const t = a.z / (a.z - b.z || 1e-6);
   const x = a.x + (b.x - a.x) * t;
   const y = a.y + (b.y - a.y) * t;
-  const r = radius + 9;
+  const r = radius + slack;
   return x * x + y * y < r * r;
 }
 
@@ -250,6 +252,17 @@ export class RingCourse {
       const t = c.getTangentAt(u);
       add(p, t, i === 0 ? entryR : 20, s);
     }
+    // Diana en la entrada: la zona del centro que engancha
+    const r0 = this.rings[0];
+    const disc = new THREE.Mesh(
+      new THREE.RingGeometry(entryR * 0.5, entryR * 0.6, 40),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    const fill = new THREE.Mesh(
+      new THREE.CircleGeometry(entryR * 0.5, 40),
+      new THREE.MeshBasicMaterial({ color: this.def.color, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    r0.mesh.add(disc, fill);
     // Colores del arcoíris a lo largo del raíl (salvo el de entrada)
     this.rings.forEach((r, i) => {
       if (i === 0) return;
@@ -315,10 +328,15 @@ export class RingCourse {
     const c = this.curve!;
     if (!this.riding) {
       const r0 = this.rings[0];
-      if (!crosses(r0.mesh, r0.radius, prev, f.pos)) return;
-      // Hay que entrar en su sentido
+      // Solo atrapa si se entra con intención: por el centro del aro (el 60 % interior)
+      // y alineado con el circuito; rozarlo o cruzarlo de lado no engancha
+      if (!crosses(r0.mesh, r0.radius, prev, f.pos, 9)) return;
       c.getTangentAt(r0.s / this.len, _t);
-      if (f.forward(_p).dot(_t) < 0.2) return;
+      const aligned = f.forward(_p).dot(_t) > 0.8;
+      if (!aligned || !crosses(r0.mesh, r0.radius * 0.6, prev, f.pos, 0, true)) {
+        this.hooks.toast(`${this.def.name}: entra por el centro y en su sentido para engancharte`, 1600);
+        return;
+      }
       this.railS = r0.s;
       this.railV = Math.max(f.speed, 150);
       this.flight = f;

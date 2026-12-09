@@ -198,6 +198,11 @@ export class GameAudio {
     this.tone(1900, 0.08, 'sine', 0.08, 0.07);
   }
 
+  /** Blanco fijado: pitido continuo agudo, de radar de combate */
+  lockedOn() {
+    for (let i = 0; i < 3; i++) this.tone(2300, 0.05, 'square', 0.05, i * 0.07);
+  }
+
   empty() {
     this.tone(300, 0.08, 'square', 0.06);
     this.tone(220, 0.1, 'square', 0.06, 0.09);

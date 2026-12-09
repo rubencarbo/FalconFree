@@ -60,7 +60,7 @@
         </div>
         <div id="guide-arrow" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M24 3 L45 42 L24 32 L3 42 Z" /></svg></div>
         <div id="ring-marker"><span class="diamond"></span><span id="ring-label"></span><span id="ring-dist"></span></div>
-        <div id="lock"><span id="lock-name"></span></div>
+        <div id="lock"><svg class="lk-ring" viewBox="0 0 100 100" aria-hidden="true"><circle class="lk-ticks" cx="50" cy="50" r="46" /><circle class="lk-prog" cx="50" cy="50" r="40" pathLength="100" /></svg><i class="lk-c tl"></i><i class="lk-c tr"></i><i class="lk-c bl"></i><i class="lk-c br"></i><i class="lk-x h"></i><i class="lk-x v"></i><i class="lk-dot"></i><span id="lock-state"></span><span id="lock-name"></span></div>
         <div id="hitmarker"></div>
         <div id="missile-warning"><span class="mw-arrow"></span><b>MISIL</b><small>Bengalas: G / botón</small></div>
         <div id="mission" class="hidden" aria-live="polite"><div class="ms-head"><span id="mission-icon">⚡</span><b id="mission-title">Reto</b><em id="mission-frenzy"></em><strong id="mission-prog"></strong><small id="mission-lvl">Nv 1</small></div><span id="mission-desc"></span><div class="ms-bar"><i id="mission-bar"></i></div></div>
@@ -460,8 +460,13 @@
           </label>
           <h3 class="set-group">Controles</h3>
           <button id="btn-customize" class="secondary strong">Personalizar controles táctiles</button>
+          <label class="field slider handling">
+            <span>Respuesta del avión <b id="set-handling-val">Normal</b></span>
+            <input id="set-handling" type="range" min="60" max="160" step="5" value="100" />
+            <small class="hl-ends"><span>🪨 Pesado y estable</span><span>⚡ Sensible y nervioso</span></small>
+          </label>
           <label class="field slider">
-            <span>Sensibilidad <b id="set-sensitivity-val">100 %</b></span>
+            <span>Sensibilidad del joystick <b id="set-sensitivity-val">100 %</b></span>
             <input id="set-sensitivity" type="range" min="50" max="150" step="5" value="100" />
           </label>
           <button id="set-aim" class="toggle" aria-pressed="true"><span>Apuntado asistido</span><b>Activado</b></button>
