@@ -54,6 +54,7 @@ import { CityEvents } from './events';
 import { SkyFun, type FloatingRealm } from './skyfun';
 import { AuroraSky, LightBirds } from './wonders';
 import { Tutorial } from './tutorial';
+import { ToonPass, enableComposerDepth } from './toon';
 import { SkyTraffic } from './traffic';
 import { Parachutes } from './parachute';
 import { StormZone } from './zone';
@@ -503,6 +504,7 @@ class Game {
   private prevPos = new THREE.Vector3();
   private stageListEls: HTMLElement[] = [];
   private pixelPass!: ShaderPass;
+  private toonPass!: ToonPass;
   private lastInput: FlightInput = { x: 0, y: 0, boost: false, climb: false, fire: false, brake: false };
 
   constructor() {
@@ -511,6 +513,10 @@ class Game {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
+    // Estilo cómic (cel-shading): justo tras dibujar la escena, que es cuando hay profundidad
+    this.toonPass = new ToonPass(this.camera);
+    this.toonPass.enabled = false;
+    this.composer.addPass(this.toonPass);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.8, 0.3, 1.0);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
@@ -3372,7 +3378,7 @@ class Game {
       this.xr.afterRender();
       return;
     }
-    if (this.gfx.bloom || this.settings.pixel) this.composer.render(dt);
+    if (this.gfx.bloom || this.settings.pixel || this.settings.toon) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
   }
 
@@ -6306,6 +6312,10 @@ class Game {
     const pr = this.settings.pixel ? ps.scale : Math.min(window.devicePixelRatio || 1, this.gfx.maxPixelRatio);
     this.pixelPass.enabled = this.settings.pixel;
     this.pixelPass.uniforms.uMode.value = ps.id;
+    if (this.settings.toon) enableComposerDepth(this.composer);
+    this.toonPass.enabled = this.settings.toon;
+    // Grosor de la tinta: algo más gruesa en pantallas de alta densidad
+    this.toonPass.uniforms.uInk.value = Math.max(1, 1.2 * pr);
     this.bloom.enabled = this.gfx.bloom;
     this.renderer.domElement.classList.toggle('pixel', this.settings.pixel);
     if (this.renderer.getPixelRatio() !== pr || prev.bloomScale !== this.gfx.bloomScale) {
@@ -7016,9 +7026,19 @@ class Game {
       ['set-ghost', () => (this.settings.ghost = !this.settings.ghost)],
       ['set-voice', () => (this.settings.voice = !this.settings.voice)],
       [
+        'set-toon',
+        () => {
+          this.settings.toon = !this.settings.toon;
+          // Un estilo de imagen cada vez
+          if (this.settings.toon) this.settings.pixel = false;
+          this.applyQuality();
+        },
+      ],
+      [
         'set-pixel',
         () => {
           this.settings.pixel = !this.settings.pixel;
+          if (this.settings.pixel) this.settings.toon = false;
           this.arcadeTilt();
           this.applyQuality();
         },
@@ -7183,6 +7203,7 @@ class Game {
     set('set-vibration', s.vibration, 'Sí', 'No');
     set('set-ghost', s.ghost, 'Sí', 'No');
     set('set-pixel', s.pixel, 'Sí', 'No');
+    set('set-toon', s.toon, 'Sí', 'No');
     $<HTMLSelectElement>('set-pixel-mode').value = String(s.pixelMode);
     show('set-pixel-mode-field', s.pixel);
     set('set-hud', s.hud === 'compact', 'Compacto', 'Clásico');

@@ -54,6 +54,8 @@ export interface Settings {
   avatarSize: number;
   /** estilo píxel (resolución baja + tramado de color) */
   pixel: boolean;
+  /** Estilo cómic: cel-shading con contornos de tinta */
+  toon: boolean;
   /** estilo píxel elegido (1..5) */
   pixelMode: number;
   /** inclinación de la cámara con el alabeo, 0..100 % */
@@ -113,6 +115,7 @@ function defaults(): Settings {
     trail: { style: 'chevrons', tune: {} },
     avatarSize: 44,
     pixel: false,
+    toon: false,
     pixelMode: 6,
     camTilt: 28,
     hud: 'classic',
@@ -157,6 +160,7 @@ export function loadSettings(): Settings {
       trail: sanitizeTrail(s.trail),
       avatarSize: clamp(Number(s.avatarSize ?? 44), 0, 96) || 0,
       pixel: !!s.pixel,
+      toon: !!s.toon && !s.pixel,
       pixelMode: [1, 3, 4, 5, 6].includes(Number(s.pixelMode)) ? Number(s.pixelMode) : 4,
       camTilt: clamp(Number(s.camTilt ?? 28), 0, 100),
       hud: s.hud === 'compact' ? 'compact' : 'classic',
