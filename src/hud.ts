@@ -170,37 +170,51 @@ export class Hud {
 
   private pilotEls = new Map<string, HTMLElement>();
 
-  /** Etiquetas de los otros pilotos: icono, nombre y distancia (en el borde si no se ven) */
+  /** Etiquetas de los otros pilotos: cara, nombre y distancia sobre su nave. Los que no se ven van en una
+   *  franja bajo el marcador superior (según hacia dónde están), sin solaparse ni tapar los botones */
   updatePilots(camera: THREE.PerspectiveCamera, me: THREE.Vector3, list: PilotTag[], avatarSize = 44) {
     const root = $('pilots');
     root.style.setProperty('--avs', `${avatarSize}px`);
     const W = window.innerWidth;
     const H = window.innerHeight - this.panelH;
     const seen = new Set<string>();
-    const edges: { el: HTMLElement; d: number; edge: boolean }[] = [];
+    const strip: { el: HTMLElement; d: number; x: number }[] = [];
+    const onScreen: { el: HTMLElement; d: number; x: number; y: number }[] = [];
+    camera.updateMatrixWorld();
     for (const p of list) {
       seen.add(p.id);
       let el = this.pilotEls.get(p.id);
       if (!el) {
         el = document.createElement('div');
         el.className = 'pilot';
-        el.innerHTML = '<span class="pi-icon"></span><span class="pi-name"></span><span class="pi-dist"></span><img class="pi-av" alt="" hidden /><i class="pi-hp" hidden><b></b></i>';
+        el.innerHTML =
+          '<span class="pi-icon"></span><span class="pi-name"></span><span class="pi-dist"></span><img class="pi-av" alt="" hidden /><i class="pi-hp" hidden><b></b></i><span class="pi-ini" hidden></span><span class="pi-dir"></span>';
         root.append(el);
         this.pilotEls.set(p.id, el);
       }
       (el.children[0] as HTMLElement).textContent = p.glyph;
-      (el.children[1] as HTMLElement).textContent = p.name;
+      const nameEl = el.children[1] as HTMLElement;
+      if (nameEl.textContent !== p.name) nameEl.textContent = p.name;
       const d = p.pos.distanceTo(me);
       (el.children[2] as HTMLElement).textContent = d > 1000 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d)} m`;
       el.style.setProperty('--pc', p.color);
       const img = el.children[3] as HTMLImageElement;
-      if (p.av) {
+      const ini = el.children[5] as HTMLElement;
+      const showFace = avatarSize > 0;
+      if (p.av && showFace) {
         if (img.dataset.src !== p.av) {
           img.dataset.src = p.av;
           img.src = p.av;
         }
         img.hidden = false;
-      } else img.hidden = true;
+        ini.hidden = true;
+      } else {
+        img.hidden = true;
+        // Sin foto: círculo con la inicial del piloto (siempre hay una cara que reconocer)
+        ini.hidden = !showFace;
+        const letter = (p.name.replace(/^[^:]*:\s*/, '').trim()[0] ?? '?').toUpperCase();
+        if (ini.textContent !== letter) ini.textContent = letter;
+      }
       el.classList.toggle('enemy', p.enemy);
       const bar = el.children[4] as HTMLElement;
       bar.hidden = p.hp === undefined;
@@ -211,27 +225,73 @@ export class Hud {
         b.style.background = hpColor(hp);
       }
       const v = this.v.copy(p.pos).add(_up).project(camera);
-      const behind = v.z > 1;
-      let x = v.x;
-      let y = v.y;
-      if (behind) {
-        x = -x;
-        y = -y;
-      }
-      const m = 0.9;
-      const edge = behind || Math.abs(x) > m || Math.abs(y) > m;
-      if (edge) {
-        const k = Math.max(Math.abs(x), Math.abs(y)) || 1;
-        x = (x / k) * m;
-        y = (y / k) * m;
-      }
+      // Margen: fuera de esta zona la etiqueta tocaría los botones o el marcador
+      const edge = v.z > 1 || Math.abs(v.x) > 0.84 || v.y > 0.8 || v.y < -0.9;
       el.classList.toggle('edge', edge);
-      el.style.transform = `translate(${((x + 1) / 2) * W}px, ${((1 - y) / 2) * H}px) translate(-50%, -100%)`;
-      edges.push({ el, d, edge });
+      if (!edge) {
+        el.style.display = '';
+        onScreen.push({ el, d, x: ((v.x + 1) / 2) * W, y: ((1 - v.y) / 2) * H });
+        continue;
+      }
+      // Dirección respecto a la cámara: izquierda/derecha según el rumbo, arriba/abajo si está delante
+      const local = this.v.copy(p.pos).applyMatrix4(camera.matrixWorldInverse);
+      const ang = Math.atan2(local.x, -local.z);
+      const half = THREE.MathUtils.degToRad(camera.fov * camera.aspect * 0.5);
+      const dir = el.children[6] as HTMLElement;
+      dir.textContent = Math.abs(ang) < half * 0.85 ? (local.y > 0 ? '▲' : '▼') : ang < 0 ? '◀' : '▶';
+      dir.classList.toggle('right', ang >= 0 && Math.abs(ang) >= half * 0.85);
+      strip.push({ el, d, x: ang / Math.PI });
     }
-    // En el borde de la pantalla solo los 5 pilotos más cercanos (en batallas grandes no se amontonan)
-    edges.filter((e) => e.edge).sort((a, b) => a.d - b.d).forEach((e, i) => (e.el.style.display = i < 5 ? '' : 'none'));
-    for (const e of edges) if (!e.edge) e.el.style.display = '';
+    // En pantalla: el más cercano en su sitio; los que se pisarían suben hasta quedar libres
+    const placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
+    onScreen.sort((a, b) => a.d - b.d);
+    for (const o of onScreen) {
+      const w = o.el.offsetWidth || 70;
+      const h = (o.el.offsetHeight || 23) + (avatarSize > 0 ? avatarSize + 6 : 0);
+      let y = o.y;
+      for (let k = 0; k < 8; k++) {
+        const hit = placed.find((r) => o.x + w / 2 > r.x0 && o.x - w / 2 < r.x1 && y > r.y0 && y - h < r.y1);
+        if (!hit) break;
+        y = hit.y0 - 2;
+      }
+      placed.push({ x0: o.x - w / 2, x1: o.x + w / 2, y0: y - h, y1: y });
+      o.el.style.transform = `translate(${o.x}px, ${y}px) translate(-50%, -100%)`;
+    }
+    // Franja: entre la columna de datos (izquierda) y los botones (derecha), los 5 más cercanos
+    strip.sort((a, b) => a.d - b.d);
+    const vis = strip.slice(0, 5);
+    for (const e of strip.slice(5)) e.el.style.display = 'none';
+    const x0 = W * 0.22;
+    const x1 = W * 0.8;
+    const y = Math.max(92, H * 0.24);
+    const items = vis.map((e) => {
+      e.el.style.display = '';
+      const w = e.el.offsetWidth || 70;
+      return { e, w, cx: (x0 + x1) / 2 + e.x * ((x1 - x0) / 2) };
+    });
+    items.sort((a, b) => a.cx - b.cx);
+    // Separar las que se pisan (a izquierda y derecha alternativamente) y mantenerlas dentro de la franja
+    const gap = 6;
+    for (let it = 0; it < 4; it++) {
+      for (let i = 1; i < items.length; i++) {
+        const a = items[i - 1];
+        const b = items[i];
+        const need = (a.w + b.w) / 2 + gap - (b.cx - a.cx);
+        if (need > 0) {
+          a.cx -= need / 2;
+          b.cx += need / 2;
+        }
+      }
+      if (items.length) {
+        const first = items[0];
+        if (first.cx - first.w / 2 < x0) first.cx = x0 + first.w / 2;
+        for (let i = 1; i < items.length; i++) items[i].cx = Math.max(items[i].cx, items[i - 1].cx + (items[i - 1].w + items[i].w) / 2 + gap);
+        const last = items[items.length - 1];
+        const over = last.cx + last.w / 2 - x1;
+        if (over > 0) for (const t of items) t.cx -= over;
+      }
+    }
+    for (const t of items) t.e.el.style.transform = `translate(${t.cx}px, ${y}px) translate(-50%, 0)`;
     for (const [id, el] of this.pilotEls) {
       if (!seen.has(id)) {
         el.remove();

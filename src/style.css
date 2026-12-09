@@ -2084,8 +2084,29 @@ html.standalone .install {
 }
 
 .pilot.edge {
-  opacity: 0.85;
-  padding: 2px 6px;
+  opacity: 0.92;
+  padding: 2px 7px 2px 3px;
+  gap: 4px;
+}
+
+.pilot .pi-dir {
+  display: none;
+  color: var(--pc);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.pilot.edge .pi-dir {
+  display: inline;
+  order: -2;
+}
+
+.pilot.edge .pi-dir.right {
+  order: 9;
+}
+
+.pilot.edge .pi-icon {
+  display: none;
 }
 
 .pilot.edge .pi-name {
@@ -4425,13 +4446,42 @@ html.standalone .install {
   background: #10141e;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
 }
-.pilot.edge .pi-av {
-  width: calc(var(--avs, 44px) * 0.6);
-  height: calc(var(--avs, 44px) * 0.6);
-  margin-left: calc(var(--avs, 44px) * -0.3);
+/* Fuera de pantalla: la cara va dentro de la etiqueta (franja superior), algo más pequeña */
+.pilot.edge .pi-av,
+.pilot.edge .pi-ini {
+  position: static;
+  order: -1;
+  width: calc(var(--avs, 44px) * 0.78);
+  height: calc(var(--avs, 44px) * 0.78);
+  margin: 0;
+  box-shadow: none;
 }
-.pilot .pi-av[hidden] {
-  display: none;
+/* Sin foto: inicial del piloto en un círculo de su color */
+.pilot .pi-ini {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 4px);
+  width: var(--avs, 44px);
+  height: var(--avs, 44px);
+  margin-left: calc(var(--avs, 44px) / -2);
+  border-radius: 50%;
+  border: 2px solid var(--pc);
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--pc) 70%, #fff), var(--pc) 60%, color-mix(in srgb, var(--pc) 55%, #000));
+  color: #fff;
+  font-weight: 900;
+  font-size: calc(var(--avs, 44px) * 0.46);
+  display: grid;
+  place-items: center;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  box-sizing: border-box;
+}
+.pilot.edge .pi-ini {
+  display: grid;
+}
+.pilot .pi-av[hidden],
+.pilot .pi-ini[hidden] {
+  display: none !important;
 }
 #lobby-players .lp-av {
   width: 26px;

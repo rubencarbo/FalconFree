@@ -867,6 +867,7 @@ class Game {
 
   /** Coloca el avión y reinicia su estado de vuelo */
   spawnAt(pos: THREE.Vector3, yaw: number) {
+    this.skyfun?.cancelRail();
     this.flight.reset(pos.x, pos.y, pos.z, yaw);
     this.burnT = this.smokeT = 0;
     this.chutes?.remove('me');
@@ -1479,6 +1480,13 @@ class Game {
         const k = kinds[Math.floor(Math.random() * kinds.length)];
         this.applyPower(k);
         return POWER_INFO[k].name;
+      },
+      rings: (n) => {
+        Haptic.pickup();
+        this.audio.ring();
+        if (!this.room) this.ringCount += n;
+        this.progress.add('rings', n);
+        this.earn(5 * n);
       },
     });
   }
@@ -5556,7 +5564,7 @@ class Game {
     // Etiquetas de los demás pilotos
     const tags = [];
     if (this.screen === 'playing' || this.screen === 'results') {
-      const others: Target[] = [...this.remotes.targets(), ...this.bots.map((b) => b.target)];
+      const others: Target[] = this.hover ? [] : [...this.remotes.targets(), ...this.bots.map((b) => b.target)];
       for (const t of others) {
         if (!t.alive) continue;
         const pi = this.pilotInfo(t.id);
@@ -5567,6 +5575,13 @@ class Game {
         const hp = hpRaw === undefined ? undefined : hpRaw / 100;
         tags.push({ id: t.id, name: pi.name, glyph: ICON_GLYPH[pi.icon], color: pi.teamColor, pos: t.pos, enemy, av: this.settings.avatarSize ? pi.av : null, hp });
       }
+      // Rasante GP: los demás jugadores de la sala van como naves de la carrera (no como aviones remotos)
+      if (this.hover)
+        for (const r of this.hover.racers) {
+          if (!r.remote || !r.fl) continue;
+          const pi = this.pilotInfo(r.remote);
+          tags.push({ id: r.id, name: pi.name, glyph: ICON_GLYPH[pi.icon], color: pi.teamColor, pos: r.fl.pos, enemy: false, av: pi.av });
+        }
       for (const [i, r] of this.rivals.entries()) if (!r.ghost.finished) tags.push({ id: `rival${i}`, name: `${r.label}: ${r.name}`, glyph: '👻', color: r.color, pos: r.ghost.pos, enemy: false });
     }
     this.hud.updatePilots(this.camera, f.pos, tags, this.settings.avatarSize);

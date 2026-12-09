@@ -6,6 +6,7 @@ import type { Fx } from './fx';
 import type { Target } from './combat';
 import type { RadarItem } from './nav';
 import { store } from './settings';
+import { RingCourse, type CourseKind } from './ringcourse';
 
 /** Tamaño de cada zona del mapa con un elemento (m) */
 const CELL = 1300;
@@ -26,10 +27,12 @@ export interface SkyFunHooks {
   repair: () => void;
   refill: () => void;
   power: () => string;
+  /** aros de los circuitos que cuentan para el marcador */
+  rings: (n: number) => void;
 }
 
 interface Feature {
-  kind: 'tunnel' | 'balloons' | 'ramp' | 'gap';
+  kind: 'tunnel' | 'balloons' | 'ramp' | 'gap' | 'rings';
   group: THREE.Group;
   update(dt: number, time: number, f: Flight, prev: THREE.Vector3): void;
   radar(items: RadarItem[], me: THREE.Vector3): void;
@@ -102,10 +105,12 @@ export class SkyFun {
   private cellFeature(cx: number, cz: number): Feature | null {
     const rand = mulberry32(((cx * 73856093) ^ (cz * 19349663) ^ (this.seed * 83492791)) >>> 0);
     rand();
-    // Una zona de cada cuatro se queda vacía para no saturar el cielo
-    if (rand() < 0.25) return null;
+    // Una zona de cada cinco se queda vacía para no saturar el cielo
+    if (rand() < 0.2) return null;
     const pick = rand();
     const center = new THREE.Vector3((cx + 0.2 + rand() * 0.6) * CELL, 0, (cz + 0.2 + rand() * 0.6) * CELL);
+    // Circuitos de aros (espiral, sacacorchos, slalom…): en una de cada tres zonas con algo
+    if (rand() < 0.36 || (cx === 0 && cz === -1)) return this.course(center, rand, cx === 0 && cz === -1 ? 'espiral' : undefined);
     if (pick < 0.3) return new WindTunnel(this.scene, this.gen, center, rand, this.hooks);
     if (pick < 0.55) return new Balloons(this.scene, this.gen, center, rand, this.hooks, this);
     // En los mapas reales no hay montañas flotantes (rampa): en su lugar, pasos entre edificios
@@ -113,7 +118,48 @@ export class SkyFun {
     return Gap.find(this.scene, this.gen, center, rand, this.hooks);
   }
 
+  private course(center: THREE.Vector3, rand: () => number, kind?: CourseKind): Feature {
+    const c = new RingCourse(
+      this.scene,
+      this.gen,
+      center,
+      rand,
+      {
+        trick: this.hooks.trick,
+        reward: this.hooks.reward,
+        toast: this.hooks.toast,
+        big: this.hooks.big,
+        sound: this.hooks.sound,
+        rings: this.hooks.rings,
+        banner: (text, kind) => (this.banner = { text, kind }),
+      },
+      kind,
+    );
+    const alive = () => this.alive;
+    return {
+      kind: 'rings',
+      group: c.group,
+      update: (dt, time, f, prev) => c.update(dt, time, f, prev, alive()),
+      radar: (items, me) => c.radar(items, me),
+      dispose: () => c.dispose(),
+      course: c,
+    } as Feature;
+  }
+
+  private alive = true;
+
+  cancelRail() {
+    for (const ft of this.cells.values()) (ft as (Feature & { course?: RingCourse }) | null)?.course?.cancel();
+  }
+
+  /** El avión va enganchado a un circuito de aros (espiral, sacacorchos) */
+  get onRail() {
+    for (const ft of this.cells.values()) if (ft && (ft as Feature & { course?: RingCourse }).course?.riding) return true;
+    return false;
+  }
+
   update(dt: number, time: number, f: Flight, alive: boolean) {
+    this.alive = alive;
     const pcx = Math.floor(f.pos.x / CELL);
     const pcz = Math.floor(f.pos.z / CELL);
     const keep = new Set<string>();
