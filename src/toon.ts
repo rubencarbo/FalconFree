@@ -155,7 +155,7 @@ export class ToonMaterials {
       t.map = m.map;
       t.emissive.copy(m.emissive);
       t.emissiveMap = m.emissiveMap;
-      t.emissiveIntensity = m.emissiveIntensity;
+      t.emissiveIntensity = m.emissiveIntensity * (m.emissiveMap ? 1 : 0.55);
       t.alphaMap = m.alphaMap;
       t.fog = m.fog;
       t.wireframe = m.wireframe;
@@ -211,7 +211,9 @@ export class ToonMaterials {
     for (const [l, t] of this.pairs) {
       t.color.copy(l.color);
       t.emissive.copy(l.emissive);
-      t.emissiveIntensity = l.emissiveIntensity;
+      // El escalón de luz plena ya aclara mucho: el brillo propio sin textura (nubes, piezas) se baja
+      // para que no se queme la imagen; el de las ventanas (con textura) se queda igual
+      t.emissiveIntensity = l.emissiveIntensity * (l.emissiveMap ? 1 : 0.55);
       t.opacity = l.opacity;
       t.visible = l.visible;
       if (t.map !== l.map || t.emissiveMap !== l.emissiveMap) {
