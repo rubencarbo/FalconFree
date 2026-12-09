@@ -33,8 +33,8 @@ export default defineConfig({
           },
           manifest: {
             id: '/',
-            name: 'FalconSky',
-            short_name: 'FalconSky',
+            name: 'AeroStrike',
+            short_name: 'AeroStrike',
             description: 'Vuela un caza sobre ciudades vóxel, compite contra el reloj y juega con amigos.',
             lang: 'es',
             start_url: '/?source=pwa',

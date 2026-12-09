@@ -53,6 +53,7 @@ import { Boss, PHASE_LABELS } from './boss';
 import { CityEvents } from './events';
 import { SkyFun, type FloatingRealm } from './skyfun';
 import { AuroraSky, LightBirds } from './wonders';
+import { Tutorial } from './tutorial';
 import { SkyTraffic } from './traffic';
 import { Parachutes } from './parachute';
 import { StormZone } from './zone';
@@ -87,7 +88,57 @@ import { AutoQuality, QUALITY_LABELS, qualityPreset, type QualityPreset } from '
 import type { QualityLevel, QualitySetting, TrailStyleSetting } from './settings';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const show = (id: string, v: boolean) => $(id).classList.toggle('hidden', !v);
+/**
+ * Pila de ventanas: al abrir una ventana encima de otra, la de debajo se oculta (solo se ve una a la vez)
+ * y al cerrarla con su botón vuelve la anterior. El menú principal y la sala no cuentan.
+ */
+const BASE_SCREENS = new Set(['menu', 'lobby']);
+const underOf = new Map<string, string[]>();
+const openOverlays = () =>
+  [...document.querySelectorAll<HTMLElement>('.overlay:not(.hidden)')].map((o) => o.id).filter((id) => !BASE_SCREENS.has(id));
+const show = (id: string, v: boolean) => {
+  const el = $(id);
+  if (v && el.classList.contains('overlay') && !BASE_SCREENS.has(id) && el.classList.contains('hidden')) {
+    const below = openOverlays().filter((o) => o !== id);
+    for (const o of below) $(o).classList.add('hidden');
+    underOf.set(id, below);
+  }
+  if (!v && underOf.has(id)) {
+    // Cerrada por el juego (no por su botón): vuelve la de debajo salvo que entretanto se abra otra
+    // ventana o cambie la pantalla
+    const below = underOf.get(id)!;
+    underOf.delete(id);
+    const gen = overlayGen;
+    setTimeout(() => {
+      if (gen !== overlayGen || openOverlays().length > 0) return;
+      for (const o of below) $(o).classList.remove('hidden');
+    }, 0);
+  }
+  el.classList.toggle('hidden', !v);
+};
+let overlayGen = 0;
+/** Cierra una ventana con su botón: vuelve a la que había debajo */
+const closeOverlay = (id: string) => {
+  const below = underOf.get(id) ?? [];
+  underOf.delete(id);
+  show(id, false);
+  for (const o of below) $(o).classList.remove('hidden');
+  return below.length > 0;
+};
+/** Olvida la pila (al cambiar de pantalla) */
+const resetOverlayStack = () => {
+  underOf.clear();
+  overlayGen++;
+};
+const CALL_A = ['Halcón', 'Águila', 'Cóndor', 'Rayo', 'Cometa', 'Trueno', 'Fénix', 'Lince', 'Vórtice', 'Tornado', 'Neón', 'Orión'];
+const CALL_B = ['Rojo', 'Azul', 'Veloz', 'Feroz', 'Nova', 'Sur', 'Norte', 'Plata', 'Oro', 'Alfa', 'Delta', 'Omega'];
+/** Indicativo aleatorio tipo «Halcón Plata 27» */
+const randomCallsign = () => {
+  const p = <T,>(l: T[]) => l[Math.floor(Math.random() * l.length)];
+  return `${p(CALL_A)} ${p(CALL_B)} ${10 + Math.floor(Math.random() * 90)}`.slice(0, 16);
+};
+/** En el ranking, los «Piloto» sin nombre se distinguen por su identificador */
+const boardName = (name: string, uid: string) => (!name || name === 'Piloto' ? `Piloto ${uid.slice(0, 4).toUpperCase()}` : name);
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
 type Screen = 'menu' | 'playing' | 'crashed' | 'results' | 'lobby';
@@ -134,7 +185,7 @@ const PF_INFO: Record<PfMode, { title: string; desc: string }> = {
   free: { title: 'Vuelo libre', desc: 'Explora la ciudad, atraviesa aros de colores, derriba drones y recoge recompensas. Sin prisa.' },
   delivery: { title: 'Mensajero', desc: 'Atraviesa la esfera verde que flota sobre una azotea para recoger el paquete y llévalo a la esfera naranja, lejos en la ciudad. Todo en el aire, sin aterrizar. Cada entrega suma 40 s; la propina sube si eres rápido.' },
   open: { title: 'Mundo abierto', desc: 'Vuela sobre el mundo real con sus ciudades, montañas y costas. Elige salida y destino, o sal desde una gran ciudad al azar.' },
-  hover: { title: 'Rasante GP', desc: 'El Gran Premio antigravedad de FalconSky: 3 vueltas a toda velocidad por una pista con loops y saltos que atraviesa el escenario, contra 5 rivales. La nave responde al instante y va recta hasta que giras (A/D o joystick); si rozas el muro, resbalas por él sin perder el control. Turbo con Espacio (púlsalo justo en el «¡YA!» para salir lanzado), derrape con B en las curvas para ganar un acelerón al soltar, ve a rebufo de los rivales y pisa las placas naranjas.' },
+  hover: { title: 'Rasante GP', desc: 'El Gran Premio antigravedad de AeroStrike: 3 vueltas a toda velocidad por una pista con loops y saltos que atraviesa el escenario, contra 5 rivales. La nave responde al instante y va recta hasta que giras (A/D o joystick); si rozas el muro, resbalas por él sin perder el control. Turbo con Espacio (púlsalo justo en el «¡YA!» para salir lanzado), derrape con B en las curvas para ganar un acelerón al soltar, ve a rebufo de los rivales y pisa las placas naranjas.' },
   race: { title: 'Competición', desc: 'Pasa por todos los hitos en orden. Entre hitos elige ruta: la baja tiene anillos que restan 1 s y la alta anillos de acelerón. Corres contra tu fantasma.' },
   daily: { title: 'Desafío diario', desc: '' },
   battle: { title: 'Batalla', desc: 'Combate aéreo contra bots. Gana quien llegue antes a los derribos indicados.' },
@@ -148,6 +199,8 @@ const PF_INFO: Record<PfMode, { title: string; desc: string }> = {
 };
 
 const isTouch = matchMedia('(hover: none), (pointer: coarse)').matches;
+// Portátiles y tabletas con pantalla táctil y ratón: también se muestran los botones táctiles
+if (navigator.maxTouchPoints > 0) document.body.classList.add('has-touch');
 
 /** Velocidad perpendicular (m/s) a partir de la cual un choque destruye el avión */
 const HARD_IMPACT = 48;
@@ -402,6 +455,9 @@ class Game {
   // Santuario del cielo (aterrizaje) y sus maravillas
   landed: FloatingRealm | null = null;
   private usedWonders = new Set<string>();
+  /** Tutorial interactivo (la primera vez en vuelo libre o desde «Jugar») */
+  private tutorial: Tutorial | null = null;
+  private forceTutorial = false;
   private blessT = 0;
   private birds: LightBirds | null = null;
   private birdsT = 0;
@@ -472,6 +528,11 @@ class Game {
     this.myTarget = { id: 'me', name: 'Tú', pos: this.flight.pos, vel: new THREE.Vector3(), radius: 9, alive: true };
 
     this.settings = loadSettings();
+    // Cada piloto nuevo recibe un indicativo propio (antes todos salían como «Piloto» en el ranking)
+    if (!this.settings.name.trim()) {
+      this.settings.name = randomCallsign();
+      saveSettings(this.settings);
+    }
     this.gfx = qualityPreset(this.qualityLevel, isTouch);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.gfx.maxPixelRatio));
     this.autoQ.onChange = (level, why) => {
@@ -497,7 +558,10 @@ class Game {
       else if (this.screen === 'playing') this.setPaused(!this.paused);
     };
     this.input.onBoostStart = () => {
-      if (this.screen === 'playing' && this.alive && !this.flight.frozen) this.hud.toast('¡Turbo!');
+      if (this.screen === 'playing' && this.alive && !this.flight.frozen) {
+        this.hud.toast('¡Turbo!');
+        this.audio.boostKick();
+      }
     };
     this.input.onMissile = () => this.fireMissile();
     this.input.onFlare = () => this.fireFlares();
@@ -538,7 +602,7 @@ class Game {
       // El HUD no se ve en el menú: aviso en la portada
       const gift = document.createElement('p');
       gift.className = 'gift-note';
-      gift.textContent = `🎁 Regalo: +${WELCOME_CREDITS} créditos para estrenar aviones en el hangar`;
+      gift.textContent = `🎁 Regalo de bienvenida: +${WELCOME_CREDITS} créditos`;
       $('btn-play').before(gift);
       setTimeout(() => gift.remove(), 15000);
     }
@@ -722,6 +786,8 @@ class Game {
       if (this.brakeLabelBackup) $('btn-brake').textContent = this.brakeLabelBackup;
       if (this.keysHintBackup) $('keys-hint').textContent = this.keysHintBackup;
     }
+    this.tutorial?.dispose();
+    this.tutorial = null;
     this.delivery?.dispose();
     this.delivery = null;
     this.cityEvents?.dispose();
@@ -1026,9 +1092,8 @@ class Game {
         this.audio.countdown(false);
       }
       if (left <= 0) {
-        this.hud.countdown('¡YA!');
+        this.hud.countdown('¡YA!', 900);
         this.audio.countdown(true);
-        setTimeout(() => this.hud.countdown(null), 900);
       }
     }
     const f = this.flight;
@@ -1178,6 +1243,21 @@ class Game {
     this.setScreen('playing');
     this.startMissions({ mines: 4, lasers: 1 });
     this.hud.toast('¡Despegue!');
+    if (!this.room && !this.stream && (this.forceTutorial || !store.get('tutorialDone'))) this.startTutorial();
+    this.forceTutorial = false;
+  }
+
+  private startTutorial() {
+    this.tutorial?.dispose();
+    this.tutorial = new Tutorial($('hud'), isTouch || document.body.classList.contains('has-touch'), (completed) => {
+      store.set('tutorialDone', '1');
+      this.tutorial = null;
+      if (completed) {
+        this.earn(100);
+        this.audio.gate(true);
+        this.hud.split('🎓 ¡TUTORIAL COMPLETADO! +100 CRÉDITOS', 'good');
+      }
+    });
   }
 
   /**
@@ -1451,7 +1531,10 @@ class Game {
     this.race = new Race(this.scene, course);
     if (this.settings.ghost && !this.room) {
       const g = loadGhost(course.id);
-      if (g) this.ghost = new GhostPlayer(this.scene, g);
+      if (g) {
+        this.ghost = new GhostPlayer(this.scene, g);
+        this.ghost.gridSlot = -1;
+      }
       this.loadWorldGhost(course.id);
       this.loadRivals(course.id);
     }
@@ -1512,7 +1595,9 @@ class Game {
           if (!g || token !== this.wgToken) continue;
           const data = JSON.parse(g.f) as GhostData;
           if (data.v !== 1 || !Array.isArray(data.f)) continue;
-          this.rivals.push({ ghost: new GhostPlayer(this.scene, data, pk.accent, 0x50506a), name: `${t.name} · ${formatTime(t.timeMs / 1000)}`, label: pk.label, color: pk.css });
+          const gh = new GhostPlayer(this.scene, data, pk.accent, 0x50506a);
+          gh.gridSlot = this.rivals.length + 1;
+          this.rivals.push({ ghost: gh, name: `${t.name} · ${formatTime(t.timeMs / 1000)}`, label: pk.label, color: pk.css });
         }
         if (this.rivals.length) this.hud.toast(`Rivales: ${this.rivals.map((r) => r.label.toLowerCase()).join(', ')}`, 2600);
       } catch (e) {
@@ -1550,6 +1635,7 @@ class Game {
         const data = JSON.parse(g.f) as GhostData;
         if (data.v !== 1 || !Array.isArray(data.f)) return;
         this.worldGhost = new GhostPlayer(this.scene, data, 0xffd040, 0xb08a30);
+        this.worldGhost.gridSlot = -2;
         this.hud.toast(`Fantasma dorado: récord mundial de ${g.name} · ${formatTime(g.timeMs / 1000)}`, 2600);
       })
       .catch(() => undefined);
@@ -1759,9 +1845,8 @@ class Game {
       }
     } else if (f.frozen && !this.paused) {
       f.frozen = false;
-      this.hud.countdown('¡YA!');
+      this.hud.countdown('¡YA!', 900);
       this.audio.countdown(true);
-      setTimeout(() => this.hud.countdown(null), 900);
     }
     w.update(dt, t, this.frameStart, f.pos, this.myTarget.vel, f.speedKmh, this.alive && !this.landed && t >= 0);
     const tl = Math.max(0, w.timeLeft);
@@ -1837,8 +1922,7 @@ class Game {
       bot.spawn(f.pos.clone().setY(0), 1500);
       this.bots.push(bot);
     }
-    this.hud.countdown(`Oleada ${this.waveNo}`);
-    setTimeout(() => this.hud.countdown(null), 1400);
+    this.hud.countdown(`Oleada ${this.waveNo}`, 1400);
     this.audio.countdown(true);
   }
 
@@ -2043,8 +2127,7 @@ class Game {
         this.hud.toast(kind === 'turret' ? '¡Torreta destruida!' : kind === 'engine' ? '¡Motor destruido!' : '¡Núcleo destruido!', 1300);
       },
       onPhase: (ph) => {
-        this.hud.countdown(`Fase ${ph}`);
-        setTimeout(() => this.hud.countdown(null), 1300);
+        this.hud.countdown(`Fase ${ph}`, 1300);
         this.hud.toast(PHASE_LABELS[ph], 2200);
         this.audio.countdown(true);
         if (ph === 2 && boss.authority) this.spawnEscorts(2 + Math.min(3, humans - 1));
@@ -2209,6 +2292,7 @@ class Game {
   // ================================================================ Pantallas
   private setScreen(s: Screen) {
     this.screen = s;
+    resetOverlayStack();
     if (s === 'menu' || s === 'lobby') this.audio.stopMusic();
     show('menu', s === 'menu');
     show('crash', false);
@@ -2219,6 +2303,8 @@ class Game {
     show('pause', false);
     this.paused = false;
     this.hud.show(s === 'playing' || s === 'crashed' || s === 'results');
+    // Ningún cartel de cuenta atrás («3, 2, 1, ¡YA!», «Vuelta 2»…) sobrevive a un cambio de pantalla
+    this.hud.countdown(null);
     if (s !== 'playing') this.input.reset();
     void this.pwa.keepAwake(s === 'playing');
     if (s === 'menu' || s === 'lobby') {
@@ -2249,8 +2335,21 @@ class Game {
     show('btn-talk', !!this.room && s === 'playing');
     if (s !== 'playing') this.toggleChat(false);
     if (s === 'menu' && this.cloud.enabled) void this.cloud.save(this.pilotName(), () => this.progress.flush(), false);
+    if (s === 'playing' && this.mode !== 'hover') $('keys-hint').textContent = this.keysHint();
     this.updateViewButton();
     this.layoutControls();
+  }
+
+  /** Chuleta de teclas del modo actual: Espacio es siempre turbo, y solo se listan las teclas que sirven aquí */
+  private keysHint() {
+    const m = this.mode;
+    const parts = ['W/S/A/D vuelo', 'Espacio turbo', 'B freno', 'F/clic disparo'];
+    if (m === 'battle' || m === 'war' || m === 'waves' || m === 'free') parts.push('Q/clic dcho. misil (con objetivo FIJADO)', 'G bengalas');
+    if (m === 'free' || m === 'delivery') parts.push('E subir');
+    parts.push('C vista', 'P pausa');
+    if (this.room) parts.push('T chat', 'V hablar');
+    if (m === 'editor') parts.push('H hito');
+    return parts.join(' · ');
   }
 
   private pauseStart = 0;
@@ -2923,7 +3022,10 @@ class Game {
     if (this.screen !== 'playing' || !this.alive || this.paused || this.flight.frozen || this.mode === 'race') return;
     const lock = this.guns.lock;
     if (!lock || this.guns.lockStrength < 1) {
-      this.hud.toast('Fija un objetivo antes de lanzar', 1100);
+      // Explica cómo se fija: no hay botón, basta con apuntar con el morro
+      if (lock) this.hud.toast('Fijando… mantén el objetivo en el recuadro', 1100);
+      else this.hud.toast(isTouch ? 'Apunta con el morro a un enemigo hasta que su recuadro diga FIJADO y el botón Misil se ponga rojo' : 'Apunta con el morro a un enemigo hasta que su recuadro diga FIJADO; luego Q o clic derecho', 2600);
+      this.audio.empty();
       return;
     }
     if (this.missiles.count <= 0) {
@@ -3142,10 +3244,27 @@ class Game {
   }
 
   // ================================================================ Bucle
+  private fpsN = 0;
+  private fpsT = 0;
+  /** Medidor de FPS: media de cada medio segundo, en verde/amarillo/rojo */
+  private updateFps(rawDt: number) {
+    if (!this.settings.fps) return;
+    this.fpsN++;
+    this.fpsT += rawDt;
+    if (this.fpsT < 0.5) return;
+    const fps = Math.round(this.fpsN / this.fpsT);
+    this.fpsN = 0;
+    this.fpsT = 0;
+    const el = $('fps-meter');
+    el.textContent = `${fps} FPS`;
+    el.dataset.level = fps >= 50 ? 'good' : fps >= 30 ? 'ok' : 'bad';
+  }
+
   private frame() {
     this.timer.update();
     const rawDt = this.timer.getDelta();
     const dt = Math.min(rawDt, 0.05);
+    this.updateFps(rawDt);
     if (this.settings.quality === 'auto' && this.screen === 'playing' && !this.paused && !this.replaying) this.autoQ.sample(rawDt);
     this.time += dt;
     this.netTimer -= dt;
@@ -3274,9 +3393,9 @@ class Game {
       split(html, kind);
     };
     const countdown = this.hud.countdown.bind(this.hud);
-    this.hud.countdown = (text: string | null) => {
+    this.hud.countdown = (text: string | null, hideMs = 0) => {
       if (xr.active && text) xr.message(text);
-      countdown(text);
+      countdown(text, hideMs);
     };
     xr.onChange = (active) => {
       show('btn-vr', xr.supported);
@@ -3615,8 +3734,18 @@ class Game {
     this.guns.damageMul = (this.doubleDamage > 0 ? 2 : 1) * (1 + 0.25 * (this.waveLevels.damage ?? 0));
     this.tagImmune = Math.max(0, this.tagImmune - dt);
     const input = this.paused ? { x: 0, y: 0, boost: false, climb: false, fire: false } : this.autoTakeoff ? this.takeoffInput(dt) : this.input.read();
-    if (input.brake && !this.wasBraking && !f.frozen) this.hud.toast('Freno aerodinámico', 700);
+    if (input.brake && !this.wasBraking && !f.frozen) {
+      this.hud.toast('Freno aerodinámico', 700);
+      this.audio.airbrake();
+    }
     this.wasBraking = !!input.brake;
+    // La velocidad del marcador se tiñe y lleva flecha mientras aceleras o frenas
+    const live = this.screen === 'playing' && !f.frozen;
+    this.hud.speedTrend(live && input.boost && !input.brake ? 'up' : live && input.brake ? 'down' : null);
+    if (this.tutorial) {
+      if (live && this.alive && !this.paused) this.tutorial.update(dt, input);
+      this.hud.placeUnderStats(this.tutorial.element);
+    }
     this.lastInput = input;
     this.myTarget.id = this.myId;
     this.myTarget.vel.copy(f.forward()).multiplyScalar(f.speed);
@@ -3637,9 +3766,8 @@ class Game {
         f.frozen = false;
         this.race.start();
         this.race.elapsed = -left;
-        this.hud.countdown('¡YA!');
+        this.hud.countdown('¡YA!', 900);
         this.audio.countdown(true);
-        setTimeout(() => this.hud.countdown(null), 900);
       }
     }
 
@@ -4119,6 +4247,7 @@ class Game {
 
   private onRingsCollected(got: RingPickup[]) {
     Haptic.pickup();
+    this.tutorial?.ring();
     let value = 0;
     const msgs: string[] = [];
     for (const g of got) {
@@ -4431,7 +4560,7 @@ class Game {
 
   private shareCircuitText(c: Circuit) {
     const link = c.code ? `\n${location.origin}/?circuito=${c.code}` : '';
-    return `¡Prueba mi circuito «${c.name}» en FalconSky! ✈️\nCódigo: ${this.circuitShareCode(c)}${link}`;
+    return `¡Prueba mi circuito «${c.name}» en AeroStrike! ✈️\nCódigo: ${this.circuitShareCode(c)}${link}`;
   }
 
   /** Pantalla «Mis circuitos» */
@@ -4494,7 +4623,7 @@ class Game {
     const nav = navigator as Navigator & { share?: (d: { title?: string; text?: string }) => Promise<void> };
     if (nav.share) {
       try {
-        await nav.share({ title: 'FalconSky', text });
+        await nav.share({ title: 'AeroStrike', text });
         return;
       } catch {
         /* cancelado */
@@ -4713,7 +4842,7 @@ class Game {
     }
     if (performance.now() - this.rulesWarned > 30000) {
       this.rulesWarned = performance.now();
-      console.warn('[FalconSky] ' + msg);
+      console.warn('[AeroStrike] ' + msg);
     }
   }
 
@@ -5038,8 +5167,7 @@ class Game {
     }
     this.flight.frozen = false;
     this.setScreen('playing');
-    this.hud.countdown(`Vuelta ${race.lap}`);
-    setTimeout(() => this.hud.countdown(null), 1200);
+    this.hud.countdown(`Vuelta ${race.lap}`, 1200);
     this.audio.countdown(true);
   }
 
@@ -5891,7 +6019,7 @@ class Game {
   private inviteText() {
     const code = this.room ? formatCode(this.room.code) : '';
     const url = `${location.origin}/?sala=${this.room?.code ?? ''}`;
-    return `¡Únete a mi partida de FalconSky! ✈️\nCódigo: ${code}\n${url}`;
+    return `¡Únete a mi partida de AeroStrike! ✈️\nCódigo: ${code}\n${url}`;
   }
 
   private renderVisibility(el: HTMLElement, pub: boolean) {
@@ -6145,6 +6273,7 @@ class Game {
 
   // ================================================================ UI
   private applySettings() {
+    show('fps-meter', this.settings.fps);
     const s = this.settings;
     this.input.invertY = s.invertY;
     this.input.sensitivity = s.sensitivity;
@@ -6344,7 +6473,7 @@ class Game {
     this.pwa.onInstallAvailable = refresh;
     this.pwa.onInstalled = () => {
       refresh();
-      this.hud.toast('FalconSky instalado', 1800);
+      this.hud.toast('AeroStrike instalado', 1800);
     };
     this.pwa.onUpdateReady = () => show('update-banner', true);
     refresh();
@@ -6384,6 +6513,39 @@ class Game {
     else if (mode === 'daily') this.startDaily();
   }
 
+  /**
+   * Primer objetivo claro para un piloto nuevo: el Gorrión (el avión más barato) con los créditos de bienvenida.
+   * Desaparece en cuanto tiene un segundo avión.
+   */
+  private renderFirstGoal() {
+    const pr = this.progress;
+    let el = document.getElementById('first-goal');
+    const cheapest = PLANES.filter((pl) => pl.cost > 0 && !pr.p.planes.includes(pl.id)).sort((a, b) => a.cost - b.cost)[0];
+    if (pr.p.planes.length > 1 || !cheapest) {
+      el?.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('button');
+      el.id = 'first-goal';
+      el.className = 'first-goal';
+      el.addEventListener('click', () => {
+        this.hangarFocus = cheapest.id;
+        this.openHangar('planes');
+        requestAnimationFrame(() => document.querySelector('#hangar-list .hg-item.focus')?.scrollIntoView({ block: 'center' }));
+      });
+      $('btn-play').before(el);
+    }
+    const can = pr.p.credits >= cheapest.cost;
+    el.innerHTML = '<span>🎯</span><b></b><small></small>';
+    (el.querySelector('b') as HTMLElement).textContent = can
+      ? `Primer objetivo: compra el ${cheapest.name} por ${cheapest.cost} créditos`
+      : `Primer objetivo: junta ${cheapest.cost} créditos para el ${cheapest.name}`;
+    (el.querySelector('small') as HTMLElement).textContent = can
+      ? `${cheapest.description} Ya te llega: toca aquí para ir al hangar →`
+      : `Llevas ${pr.p.credits}. Gana créditos con aros, carreras y misiones.`;
+  }
+
   private refreshMenu() {
     const d = dailyChallenge();
     const best = this.dailyBest();
@@ -6392,7 +6554,9 @@ class Game {
     $('menu-credits').textContent = `${this.progress.p.credits} créditos`;
     const done = Object.keys(this.progress.p.achievements).length;
     $('ach-badge').textContent = `${done}/${ACHIEVEMENTS.length}`;
+    $('btn-achievements').title = `Logros conseguidos: ${done} de ${ACHIEVEMENTS.length}`;
     $('menu-name').textContent = this.pilotName();
+    this.renderFirstGoal();
     const last = store.get('lastMode') as PfMode | null;
     $('play-sub').textContent = 'Carreras, combates y exploración';
     // Seguir donde lo dejaste: el último modo con lo que elegiste, a un toque de despegar
@@ -6463,6 +6627,11 @@ class Game {
       this.openPlay();
     });
     $('btn-go').addEventListener('click', () => this.launchPreflight());
+    $('btn-tutorial').addEventListener('click', () => {
+      show('play', false);
+      this.forceTutorial = true;
+      this.startFree();
+    });
     $('bp-bkind').addEventListener('change', () => {
       // Duración y bots razonables para cada tipo
       const k = $<HTMLSelectElement>('bp-bkind').value;
@@ -6515,7 +6684,7 @@ class Game {
       const nav = navigator as Navigator & { share?: (d: { title?: string; text?: string; url?: string }) => Promise<void> };
       if (nav.share) {
         try {
-          await nav.share({ title: 'FalconSky', text });
+          await nav.share({ title: 'AeroStrike', text });
           return;
         } catch {
           /* cancelado */
@@ -6820,6 +6989,7 @@ class Game {
       ['set-invert', () => (this.settings.invertY = !this.settings.invertY)],
       ['set-aim', () => (this.settings.aimAssist = !this.settings.aimAssist)],
       ['set-sound', () => (this.settings.muted = !this.settings.muted)],
+      ['set-fps', () => (this.settings.fps = !this.settings.fps)],
       [
         'set-music',
         () => {
@@ -6887,9 +7057,9 @@ class Game {
     document.querySelectorAll<HTMLElement>('[data-close]').forEach((b) =>
       b.addEventListener('click', () => {
         const ov = b.closest('.overlay')!;
-        ov.classList.add('hidden');
+        const restored = closeOverlay(ov.id);
         if (ov.id === 'mp-panel') this.stopPublicList();
-        if (this.screen === 'playing' && ov.id !== 'pause' && this.paused) show('pause', true);
+        if (!restored && this.screen === 'playing' && ov.id !== 'pause' && this.paused) show('pause', true);
         if (this.screen === 'menu') this.refreshMenu();
         // Al cerrar el hangar desde «Preparar vuelo», volver a mostrar el avión elegido
         if (ov.id === 'hangar' && !$('preflight').classList.contains('hidden')) this.renderPlanePicker();
@@ -7007,6 +7177,7 @@ class Game {
     set('set-aim', s.aimAssist, 'Activado', 'Desactivado');
     set('set-sound', !s.muted, 'Sí', 'No');
     set('set-music', s.music, 'Sí', 'No');
+    set('set-fps', s.fps, 'Sí', 'No');
     set('set-quality', s.quality !== 'low', s.quality === 'auto' ? `Automática · ${QUALITY_LABELS[this.autoQ.level]}` : QUALITY_LABELS[s.quality], QUALITY_LABELS.low);
     set('set-weather', s.weather, 'Variable', 'Siempre despejado');
     set('set-vibration', s.vibration, 'Sí', 'No');
@@ -7587,15 +7758,15 @@ class Game {
       for (const [label, list] of [['de día', dailyTimes], ['de noche', nightTimes]] as const) {
         rows.push(li(`Desafío diario ${label} · ${dayLabel()}`, 'heading'));
         if (!list.length) rows.push(li('Nadie lo ha completado todavía hoy.'));
-        list.forEach((t, i) => rows.push(this.boardRow(i + 1, t.name, '', formatTime(t.timeMs / 1000), t.uid === uid)));
+        list.forEach((t, i) => rows.push(this.boardRow(i + 1, boardName(t.name, t.uid), '', formatTime(t.timeMs / 1000), t.uid === uid)));
       }
       rows.push(li('Vuelo libre · anillos', 'heading'));
       if (!rings.length) rows.push(li('Aún no hay puntuaciones.'));
-      rings.forEach((r, i) => rows.push(this.boardRow(i + 1, r.name, `${r.maxSpeed} km/h`, `${r.rings} ◎`, r.uid === uid)));
+      rings.forEach((r, i) => rows.push(this.boardRow(i + 1, boardName(r.name, r.uid), `${r.maxSpeed} km/h`, `${r.rings} ◎`, r.uid === uid)));
       COURSES.forEach((c, k) => {
         rows.push(li(`${c.name} · tiempos`, 'heading'));
         if (!times[k].length) rows.push(li('Aún no hay tiempos.'));
-        times[k].forEach((t, i) => rows.push(this.boardRow(i + 1, t.name, '', formatTime(t.timeMs / 1000), t.uid === uid)));
+        times[k].forEach((t, i) => rows.push(this.boardRow(i + 1, boardName(t.name, t.uid), '', formatTime(t.timeMs / 1000), t.uid === uid)));
       });
       list.replaceChildren(...rows);
     } catch (e) {

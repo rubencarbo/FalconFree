@@ -92,7 +92,7 @@ button:disabled {
   position: absolute;
   top: calc(10px + var(--safe-top));
   left: calc(12px + var(--safe-left));
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.45;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
   pointer-events: none !important;
@@ -100,7 +100,7 @@ button:disabled {
 
 .stats b {
   font-variant-numeric: tabular-nums;
-  font-size: 15px;
+  font-size: 16.5px;
 }
 
 .bars {
@@ -115,11 +115,11 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .bar .bar-label b {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .track {
@@ -192,7 +192,11 @@ button:disabled {
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
   opacity: 0;
   pointer-events: none !important;
-  white-space: nowrap;
+  /* Los avisos largos (p. ej. cómo fijar un misil) se parten en líneas */
+  width: max-content;
+  max-width: min(92vw, 560px);
+  text-align: center;
+  line-height: 1.2;
 }
 
 #toast.show {
@@ -603,12 +607,32 @@ button:disabled {
 
 /* Mostrar controles táctiles solo donde hay pantalla táctil */
 @media (hover: hover) and (pointer: fine) {
-  #joy-zone,
-  #btn-boost,
-  #btn-fire,
-  #btn-brake {
+  body:not(.has-touch) #joy-zone,
+  body:not(.has-touch) #btn-boost,
+  body:not(.has-touch) #btn-fire,
+  body:not(.has-touch) #btn-brake {
     display: none;
   }
+}
+
+/* Velocidad: naranja con ▲ al acelerar (turbo), azul con ▼ al frenar */
+.stats .sp-up b,
+.stats .sp-down b {
+  transition: color 0.1s;
+}
+.stats .sp-up b {
+  color: #ffb040;
+}
+.stats .sp-down b {
+  color: #7fd0ff;
+}
+.stats .sp-up b::after {
+  content: ' ▲';
+  font-size: 0.8em;
+}
+.stats .sp-down b::after {
+  content: ' ▼';
+  font-size: 0.8em;
 }
 
 #btn-brake {
@@ -762,7 +786,10 @@ input[type='range'] {
   display: grid;
   place-items: center;
   padding: max(16px, var(--safe-top)) max(16px, var(--safe-right)) max(16px, var(--safe-bottom)) max(16px, var(--safe-left));
-  background: rgba(6, 12, 24, 0.45);
+  /* Fondo opaco y desenfocado: el menú se lee bien y se distingue del juego */
+  background: rgba(6, 12, 24, 0.74);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   overflow-y: auto;
   touch-action: pan-y;
   z-index: 10;
@@ -771,6 +798,8 @@ input[type='range'] {
 #menu,
 #lobby {
   background: linear-gradient(180deg, rgba(6, 12, 24, 0.1), rgba(6, 12, 24, 0.55));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .panel {
@@ -1613,8 +1642,23 @@ input[type='range'] {
   transform: scale(0.9);
 }
 
+/* Sin objetivo fijado el misil se ve apagado; con objetivo FIJADO late en rojo */
+#hud:not(.hovermode) #btn-missile:not(.locked) {
+  opacity: 0.6;
+}
+#btn-missile.locked {
+  background: radial-gradient(circle at 35% 30%, #ffb0a0, #e0302a);
+  color: #fff;
+  animation: missile-ready 0.6s ease-in-out infinite alternate;
+}
+@keyframes missile-ready {
+  to {
+    box-shadow: 0 0 22px rgba(255, 70, 50, 0.9);
+  }
+}
+
 @media (hover: hover) and (pointer: fine) {
-  #btn-missile {
+  body:not(.has-touch) #btn-missile {
     display: none;
   }
 }
@@ -2849,13 +2893,17 @@ html.standalone .install {
   color: var(--ink);
 }
 
+/* Contador bajo su botón (p. ej. «0/33 logros»), en una píldora para que se entienda a qué pertenece */
 .home-nav small {
-  position: absolute;
-  top: 2px;
-  right: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(255, 208, 64, 0.16);
   font-size: 10px;
   font-weight: 800;
   color: #ffd040;
+}
+.home-nav small:empty {
+  display: none;
 }
 
 .home .install {
@@ -4266,7 +4314,7 @@ html.standalone .install {
 /* Móvil en vertical: a la izquierda, bajo los indicadores (lejos del avión) */
 @media (max-width: 600px) {
   #mission {
-    top: calc(168px + var(--safe-top));
+    top: calc(182px + var(--safe-top));
     right: auto;
     left: calc(10px + var(--safe-left));
     max-width: 52vw;
@@ -4275,7 +4323,7 @@ html.standalone .install {
   }
   #hud:has(#battle-score:not(.hidden)) #mission,
   #hud:has(#race-timer:not(.hidden)) #mission {
-    top: calc(212px + var(--safe-top));
+    top: calc(226px + var(--safe-top));
   }
 }
 /* Móvil en horizontal: arriba en el centro, una sola línea */
@@ -4713,12 +4761,12 @@ html.standalone .install {
   padding: 5px 9px 6px;
   border-radius: 10px;
   background: rgba(8, 12, 22, 0.5);
-  font-size: 11px;
+  font-size: 11.5px;
   line-height: 1.35;
   font-variant-numeric: tabular-nums;
 }
 #hud.compact .stats b {
-  font-size: 12px;
+  font-size: 13px;
 }
 #hud.compact .bars {
   width: 108px;
@@ -4745,7 +4793,7 @@ html.standalone .install {
 }
 @media (max-width: 600px) {
   #hud.compact #mission {
-    top: calc(118px + var(--safe-top));
+    top: calc(124px + var(--safe-top));
   }
   #hud.compact #top-msgs {
     top: calc(196px + var(--safe-top));
@@ -5455,3 +5503,155 @@ body.hovermode #btn-brake {
   width: 100%;
 }
 #hover-end .he-btns p { grid-column: 1 / -1; margin: 6px 0 0; }
+
+/* ================================================================ Tutorial interactivo */
+.tut-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 10px;
+  align-items: center;
+  width: 100%;
+  margin: 4px 0 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(120, 220, 255, 0.5);
+  background: linear-gradient(90deg, rgba(40, 120, 200, 0.35), rgba(40, 200, 160, 0.25));
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+.tut-card span {
+  grid-row: span 2;
+  font-size: 26px;
+}
+.tut-card small {
+  opacity: 0.8;
+}
+#tutorial {
+  position: absolute;
+  top: calc(164px + var(--safe-top));
+  left: calc(12px + var(--safe-left));
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 2px 10px;
+  align-items: center;
+  max-width: min(320px, 70vw);
+  padding: 8px 10px 10px 12px;
+  border-radius: 14px;
+  background: rgba(10, 30, 60, 0.82);
+  border: 1px solid rgba(120, 220, 255, 0.7);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  color: #fff;
+  z-index: 3;
+}
+#tutorial.pop {
+  animation: tut-pop 0.35s ease-out;
+}
+@keyframes tut-pop {
+  from {
+    transform: scale(0.9);
+    opacity: 0.3;
+  }
+}
+#tutorial .tu-ico {
+  grid-row: span 2;
+  font-size: 26px;
+}
+#tutorial .tu-text {
+  font-size: 15px;
+  line-height: 1.25;
+}
+#tutorial .tu-step {
+  grid-column: 2;
+  font-size: 11px;
+  opacity: 0.75;
+}
+#tutorial .tu-skip {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+#tutorial .tu-bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+#tutorial .tu-bar > i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: linear-gradient(90deg, #40d090, #60e0ff);
+  transition: width 0.1s linear;
+}
+/* El control que toca usar ahora late con un anillo */
+.tut-focus {
+  animation: tut-focus 0.8s ease-in-out infinite alternate !important;
+}
+@keyframes tut-focus {
+  from {
+    box-shadow: 0 0 0 0 rgba(120, 230, 255, 0.9);
+  }
+  to {
+    box-shadow: 0 0 0 10px rgba(120, 230, 255, 0);
+  }
+}
+
+/* Medidor de FPS (Ajustes → Medidor de FPS) */
+#fps-meter {
+  position: absolute;
+  bottom: calc(2px + var(--safe-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.5);
+  font: 700 11px/1.4 ui-monospace, monospace;
+  color: #6f6;
+  pointer-events: none !important;
+  z-index: 4;
+}
+#fps-meter[data-level='ok'] {
+  color: #ffd040;
+}
+#fps-meter[data-level='bad'] {
+  color: #ff6a5a;
+}
+
+/* Portada: primer objetivo de compra para pilotos nuevos */
+.first-goal {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 10px;
+  align-items: center;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 208, 64, 0.55);
+  background: rgba(255, 208, 64, 0.12);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.first-goal span {
+  grid-row: span 2;
+  font-size: 22px;
+}
+.first-goal b {
+  font-size: 13px;
+}
+.first-goal small {
+  font-size: 11.5px;
+  opacity: 0.85;
+}
+#hud.tutorial-on #top-msgs {
+  visibility: hidden;
+}

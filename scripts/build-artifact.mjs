@@ -29,7 +29,7 @@ const css = files.filter((f) => f.endsWith('.css')).map((f) => readFileSync(join
 const html = readFileSync(join(outDir, 'index.html'), 'utf8');
 const body = html.match(/<body>([\s\S]*)<\/body>/)[1].replace(/<script[\s\S]*?<\/script>/g, '').trim();
 
-const page = `<title>FalconSky</title>
+const page = `<title>AeroStrike</title>
 <meta name="description" content="Simulador de vuelo arcade sobre ciudades vóxel infinitas.">
 <style>
 :root { color-scheme: dark; }

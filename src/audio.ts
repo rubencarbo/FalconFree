@@ -177,6 +177,18 @@ export class GameAudio {
     this.tone(180, 0.06, 'square', 0.05, 0, 60);
   }
 
+  /** Turbo: golpe grave y silbido que sube */
+  boostKick() {
+    this.noise(0.35, 2600, 0.7, 0.5);
+    this.tone(120, 0.3, 'sawtooth', 0.08, 0, 320);
+  }
+
+  /** Freno aerodinámico: soplido que baja */
+  airbrake() {
+    this.noise(0.4, 1200, 0.6, 0.45);
+    this.tone(260, 0.3, 'triangle', 0.05, 0, 90);
+  }
+
   hitMarker() {
     this.tone(2400, 0.05, 'square', 0.05);
   }

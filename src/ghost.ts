@@ -53,12 +53,19 @@ export function saveGhost(courseId: string, g: GhostData) {
   store.set(`ghost.${courseId}`, JSON.stringify(g));
 }
 
+const UP = new THREE.Vector3(0, 1, 0);
+
 /** Reproduce un fantasma translúcido */
 export class GhostPlayer {
   jet: JetModel;
   private flight = new Flight();
   readonly pos = new THREE.Vector3();
   finished = false;
+  /**
+   * Puesto en la parrilla: en la salida los fantasmas se colocan a los lados del jugador (si no,
+   * estarían dentro de su avión y no se verían) y se van juntando a la trazada en los primeros segundos
+   */
+  gridSlot = 0;
 
   constructor(
     private scene: THREE.Scene,
@@ -100,6 +107,10 @@ export class GhostPlayer {
     fl.pitch = f[a + 4] + (f[b + 4] - f[a + 4]) * k;
     fl.roll = f[a + 5] + (f[b + 5] - f[a + 5]) * k;
     fl.thrust = 0.8;
+    if (this.gridSlot) {
+      const fade = 1 - THREE.MathUtils.smoothstep(t, 0, 4);
+      if (fade > 0) fl.pos.add(new THREE.Vector3(1, 0, 0).applyAxisAngle(UP, fl.yaw).multiplyScalar(this.gridSlot * 9 * fade));
+    }
     this.pos.copy(fl.pos);
     this.jet.update(fl, time);
     this.jet.group.visible = !this.finished;

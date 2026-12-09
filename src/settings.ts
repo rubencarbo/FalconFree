@@ -35,6 +35,8 @@ export interface Settings {
   muted: boolean;
   /** música en los modos de acción */
   music: boolean;
+  /** Medidor de imágenes por segundo en pantalla */
+  fps: boolean;
   /** 0.5 .. 1.5 */
   sensitivity: number;
   aimAssist: boolean;
@@ -100,6 +102,7 @@ function defaults(): Settings {
     invertY: false,
     muted: false,
     music: true,
+    fps: false,
     sensitivity: 1,
     aimAssist: true,
     quality: 'auto',
@@ -143,6 +146,7 @@ export function loadSettings(): Settings {
       invertY: !!s.invertY,
       muted: !!s.muted,
       music: s.music ?? true,
+      fps: s.fps ?? false,
       sensitivity: clamp(Number(s.sensitivity ?? 1), 0.5, 1.5),
       aimAssist: s.aimAssist ?? true,
       quality: (['auto', 'low', 'medium', 'high'] as const).includes(s.quality as QualitySetting) ? (s.quality as QualitySetting) : d.quality,

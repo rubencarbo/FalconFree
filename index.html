@@ -6,13 +6,13 @@
     <meta name="theme-color" content="#14213a" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="FalconSky" />
+    <meta name="apple-mobile-web-app-title" content="AeroStrike" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="description" content="FalconSky: vuela un caza sobre una ciudad vóxel infinita, compite en carreras y batallas y juega con amigos." />
+    <meta name="description" content="AeroStrike: vuela un caza sobre una ciudad vóxel infinita, compite en carreras y batallas y juega con amigos." />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
-    <title>FalconSky</title>
+    <title>AeroStrike</title>
   </head>
   <body>
     <div id="app">
@@ -63,7 +63,7 @@
         <div id="lock"><span id="lock-name"></span></div>
         <div id="hitmarker"></div>
         <div id="missile-warning"><span class="mw-arrow"></span><b>MISIL</b><small>Bengalas: G / botón</small></div>
-        <div id="mission" class="hidden" aria-live="polite"><div class="ms-head"><span id="mission-icon">⚡</span><b id="mission-title">Reto</b><em id="mission-frenzy"></em><strong id="mission-prog"></strong><small id="mission-lvl">Nv 1</small></div><span id="mission-desc"></span><div class="ms-bar"><i id="mission-bar"></i></div></div><span id="mission-desc"></span><div class="ms-bar"><i id="mission-bar"></i></div><small id="mission-prog"></small></div>
+        <div id="mission" class="hidden" aria-live="polite"><div class="ms-head"><span id="mission-icon">⚡</span><b id="mission-title">Reto</b><em id="mission-frenzy"></em><strong id="mission-prog"></strong><small id="mission-lvl">Nv 1</small></div><span id="mission-desc"></span><div class="ms-bar"><i id="mission-bar"></i></div></div>
         <div id="boss-bar"><span class="bb-name"></span><span class="bb-track"><i></i></span></div>
         <div id="chat-feed"></div>
         <div id="mic-live" class="hidden" aria-live="polite"><span class="ml-dot"></span><b>🎙️ MICRO ABIERTO</b><span id="mic-live-time">5 s</span><span class="ml-meter"><i id="mic-live-level"></i></span></div>
@@ -87,6 +87,7 @@
         <button id="btn-boost" class="round">Turbo</button>
         <button id="btn-brake" class="round">Freno</button>
         <button id="btn-talk" class="round talk-btn hud-talk hidden" aria-label="Hablar"><span class="tk-bar"></span><b>🎙️</b></button>
+        <div id="fps-meter" class="hidden"></div>
         <div id="keys-hint">W/S/A/D vuelo · Espacio turbo · B freno · F/clic disparo · Q/clic dcho. misil · G bengalas · E subir · C vista · P pausa · T chat · V hablar 3 s (en sala) · H hito (editor)</div>
       </div>
 
@@ -96,7 +97,7 @@
       </div>
 
       <div id="update-banner" class="hidden">
-        <span>Hay una nueva versión de FalconSky</span>
+        <span>Hay una nueva versión de AeroStrike</span>
         <button id="btn-update" class="pill strong">Actualizar</button>
         <button id="btn-update-later" class="pill">Luego</button>
       </div>
@@ -104,7 +105,7 @@
       <div id="menu" class="overlay">
         <div class="panel menu-panel home">
           <div class="menu-head">
-            <h1>Falcon<span>Sky</span></h1>
+            <h1>Aero<span>Strike</span></h1>
             <span id="menu-credits" class="credits">0 créditos</span>
           </div>
           <button id="btn-profile" class="profile-chip" aria-label="Cambiar nombre de piloto"><span class="pc-icon">✈</span><b id="menu-name">Piloto</b><small>Editar</small></button>
@@ -119,7 +120,7 @@
             <button id="btn-hangar"><span class="hn-icon">✈</span><span>Hangar</span></button>
             <button id="btn-achievements"><span class="hn-icon">★</span><span>Logros</span><small id="ach-badge"></small></button>
             <button id="btn-board"><span class="hn-icon">≡</span><span>Ranking</span></button>
-            <button id="btn-settings"><span class="hn-icon">⚙</span><span>Ajustes</span></button>
+            <button id="btn-settings" title="Ajustes: controles, gráficos, sonido y tu perfil"><span class="hn-icon">⚙</span><span>Ajustes</span></button>
           </nav>
           <button id="btn-install" class="install hidden">Instalar app</button>
           <p id="fb-status" class="muted"></p>
@@ -129,6 +130,7 @@
       <div id="play" class="overlay hidden">
         <div class="panel wide">
           <div class="menu-head"><h2>¿Qué te apetece?</h2><button class="icon-close" data-close aria-label="Volver">✕</button></div>
+          <button id="btn-tutorial" type="button" class="tut-card"><span>🎓</span><b>Aprende a volar en 30 s</b><small>Tutorial interactivo: joystick, disparo, turbo y aros</small></button>
           <section class="mode-group">
             <h3>🏁 Correr</h3>
             <div class="mode-grid">
@@ -283,7 +285,7 @@
         <div class="panel">
           <h2>Instalar en iPhone o iPad</h2>
           <ol class="steps">
-            <li>Abre FalconSky en <b>Safari</b>.</li>
+            <li>Abre AeroStrike en <b>Safari</b>.</li>
             <li>Toca el botón <b>Compartir</b> (el cuadrado con la flecha hacia arriba).</li>
             <li>Elige <b>Añadir a pantalla de inicio</b> y confirma.</li>
           </ol>
@@ -487,6 +489,7 @@
             <input id="set-tilt" type="range" min="0" max="100" step="2" value="28" />
           </label>
           <button id="set-quality" class="toggle" aria-pressed="true"><span>Calidad gráfica<small>Baja va más fluida en móviles modestos</small></span><b>Automática</b></button>
+          <button id="set-fps" class="toggle" aria-pressed="false"><span>Medidor de FPS<small>Imágenes por segundo, abajo en el centro de la pantalla</small></span><b>No</b></button>
           <button id="set-sound" class="toggle" aria-pressed="true"><span>Sonido</span><b>Sí</b></button>
           <button id="set-music" class="toggle" aria-pressed="true"><span>Música<small>Chiptune de 8 bits en carreras, batallas y misiones</small></span><b>Sí</b></button>
           <button id="set-voice" class="toggle" aria-pressed="true"><span>Mensajes de voz<small>Oír a los otros pilotos en multijugador</small></span><b>Sí</b></button>

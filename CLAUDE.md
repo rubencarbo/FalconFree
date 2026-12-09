@@ -1,4 +1,4 @@
-# FalconSky — notas para Claude
+# AeroStrike — notas para Claude
 
 ## Al terminar cualquier cambio de código
 
@@ -16,7 +16,7 @@
 
 ## Proyecto
 
-- Juego: FalconSky (repositorio de GitHub `rubencarbo/FalconFree`).
+- Juego: AeroStrike, antes FalconSky (repositorio de GitHub `rubencarbo/FalconFree`).
 - Firebase: proyecto `falconsky` (plan gratuito Spark, presupuesto cero: no usar Cloud
   Functions ni nada que exija el plan Blaze).
 - `.env` lleva la configuración pública de la app web; `.firebaserc` apunta a `falconsky`.

@@ -139,8 +139,12 @@ export class Hud {
     this.ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
   }
 
+  private missileBtn = $('btn-missile');
   private updateLock(d: HudData) {
     const has = !!d.lockPos;
+    // El botón Misil se ilumina en rojo cuando hay un objetivo FIJADO (y se apaga si no)
+    const ready = has && d.lockStrength >= 1;
+    if (ready !== this.missileBtn.classList.contains('locked')) this.missileBtn.classList.toggle('locked', ready);
     if (has && !this.lastLock) this.onLock?.();
     this.lastLock = has;
     if (!d.lockPos) {
@@ -414,19 +418,29 @@ export class Hud {
     if (n > 0) el.textContent = `EN FORMACIÓN ×${n + 1}`;
   }
 
+  private trend: 'up' | 'down' | null = null;
+  /** Flecha y color en la velocidad mientras se acelera (turbo) o se frena */
+  speedTrend(t: 'up' | 'down' | null) {
+    if (t === this.trend) return;
+    this.trend = t;
+    const el = this.speed.parentElement as HTMLElement;
+    el.classList.toggle('sp-up', t === 'up');
+    el.classList.toggle('sp-down', t === 'down');
+  }
+
   leash(on: boolean, dist: number) {
     const el = $('leash');
     el.classList.toggle('show', on);
-    if (on) this.placeLeash(el);
+    if (on) this.placeUnderStats(el);
     if (on) (el.querySelector('b') as HTMLElement).textContent = dist > 1000 ? `${(dist / 1000).toFixed(1)} km` : `${Math.round(dist)} m`;
   }
 
   /** El aviso va en la columna izquierda, justo debajo de lo que haya allí (indicadores, reto…), nunca sobre la nave */
-  private leashT = 0;
-  private placeLeash(el: HTMLElement) {
+  private placeT = new WeakMap<HTMLElement, number>();
+  placeUnderStats(el: HTMLElement) {
     const now = performance.now();
-    if (now - this.leashT < 500) return;
-    this.leashT = now;
+    if (now - (this.placeT.get(el) ?? -1e9) < 500) return;
+    this.placeT.set(el, now);
     const hud = $('hud').getBoundingClientRect();
     let bottom = 0;
     for (const sel of ['#hud .stats', '#mission']) {
@@ -486,11 +500,15 @@ export class Hud {
     this.splitTimer = window.setTimeout(() => (this.splitEl.className = ''), 2600);
   }
 
-  countdown(text: string | null) {
+  private countTimer = 0;
+  /** Cartel grande de cuenta atrás; con hideMs se quita solo (cancelando el temporizador anterior) */
+  countdown(text: string | null, hideMs = 0) {
+    clearTimeout(this.countTimer);
     if (text === null) {
       this.countEl.className = '';
       return;
     }
+    if (hideMs > 0) this.countTimer = window.setTimeout(() => this.countdown(null), hideMs);
     if (this.countEl.textContent === text && this.countEl.classList.contains('show')) return;
     this.countEl.textContent = text;
     this.countEl.className = '';
