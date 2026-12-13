@@ -14,7 +14,7 @@ export default defineConfig({
           injectRegister: null, // el registro lo hace src/pwa.ts
           includeAssets: ['icon.svg', 'icons/apple-touch-icon.png'],
           workbox: {
-            globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
+            globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,woff2}'],
             globIgnores: ['screenshots/**'],
             maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
             navigateFallback: '/index.html',

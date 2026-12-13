@@ -1,4 +1,7 @@
 :root {
+  --font-ui: 'Barlow', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Chakra Petch', 'Barlow', system-ui, sans-serif;
+  --font-num: 'Barlow', system-ui, sans-serif;
   --orange: #ff7a1a;
   --orange-2: #ff9a3c;
   --cyan: #40e0ff;
@@ -29,7 +32,7 @@ body {
   overflow: hidden;
   background: #0d1320;
   color: var(--ink);
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-ui);
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
@@ -560,7 +563,8 @@ button:disabled {
   top: calc(10px + var(--safe-top));
   left: 50%;
   transform: translateX(-50%);
-  font: 800 26px/1 ui-monospace, Menlo, monospace;
+  font: 800 26px/1 var(--font-num);
+  font-variant-numeric: tabular-nums;
   font-variant-numeric: tabular-nums;
   padding: 6px 14px;
   border-radius: 10px;
@@ -980,6 +984,37 @@ input[type='range'] {
   gap: 6px;
   font-size: 13px;
   color: var(--muted);
+  min-width: 0;
+}
+
+/* Etiquetas y desplegables nunca sobresalen: el texto largo se corta con «…» */
+.field > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.field select {
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 34px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23ffb347' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 12px center !important;
+  background-color: rgba(255, 255, 255, 0.08);
+}
+.field.slider > span {
+  overflow: visible;
+  white-space: normal;
+}
+.panel {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 .field input,
@@ -1207,7 +1242,7 @@ input[type='range'] {
 
 .result {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -1263,7 +1298,8 @@ input[type='range'] {
 }
 
 .code-box b {
-  font: 900 36px/1 ui-monospace, Menlo, monospace;
+  font: 900 36px/1 var(--font-num);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.12em;
   user-select: all;
 }
@@ -1309,7 +1345,7 @@ input[type='range'] {
 
 .lobby-opts {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -1319,7 +1355,8 @@ input[type='range'] {
 
 /* Resultados de carrera */
 .rr-time {
-  font: 900 44px/1 ui-monospace, Menlo, monospace;
+  font: 900 44px/1 var(--font-num);
+  font-variant-numeric: tabular-nums;
   font-variant-numeric: tabular-nums;
   text-align: center;
   color: var(--cyan);
@@ -1330,7 +1367,7 @@ input[type='range'] {
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px 12px;
   max-height: 30vh;
   overflow-y: auto;
@@ -1460,7 +1497,7 @@ input[type='range'] {
 
 @media (min-width: 720px) {
   .mp-grid {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   #mp-panel .panel {
     width: min(680px, 100%);
@@ -1488,7 +1525,7 @@ input[type='range'] {
     font-size: 30px;
   }
   .modes {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   #countdown {
     font-size: 72px;
@@ -1564,7 +1601,8 @@ input[type='range'] {
 }
 
 .bs-time {
-  font: 800 18px ui-monospace, Menlo, monospace;
+  font: 800 18px var(--font-num);
+  font-variant-numeric: tabular-nums;
   color: var(--cyan);
 }
 
@@ -1937,7 +1975,7 @@ html.standalone .install {
 
 .two {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -2015,7 +2053,7 @@ html.standalone .install {
 .plane-stats {
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -2114,13 +2152,13 @@ html.standalone .install {
 
 @media (min-width: 720px) {
   .ach-list {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 .br-teams {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -2698,7 +2736,7 @@ html.standalone .install {
 
 @media (min-width: 640px) {
   .up-list {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -2788,7 +2826,7 @@ html.standalone .install {
 }
 
 #combo .cb-mult {
-  font: 900 26px/1 system-ui, sans-serif;
+  font: 700 28px/1 var(--font-display);
   color: #ffd040;
   text-align: right;
   grid-row: span 2;
@@ -2963,7 +3001,7 @@ html.standalone .install {
 
 .home-cards {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -3095,7 +3133,7 @@ html.standalone .install {
 
 .mode-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -3251,7 +3289,8 @@ html.standalone .install {
 
 .code-row code {
   flex: 1;
-  font: 800 18px/1.2 ui-monospace, Menlo, monospace;
+  font: 800 18px/1.2 var(--font-num);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.08em;
   user-select: all;
   padding: 8px 10px;
@@ -3412,7 +3451,7 @@ html.standalone .install {
   top: calc(60px + var(--safe-top));
   right: calc(12px + var(--safe-right));
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
   padding: 8px;
   border-radius: 14px;
@@ -3844,7 +3883,7 @@ html.standalone .install {
 }
 
 #penalty b {
-  font: 900 40px/1 system-ui, sans-serif;
+  font: 700 40px/1 var(--font-display);
   color: #ff8080;
 }
 
@@ -3869,7 +3908,7 @@ html.standalone .install {
 /* Desafío diario: día o noche */
 .daynight {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -4023,7 +4062,7 @@ html.standalone .install {
 /* Rasante GP: nivel de los rivales */
 .levels {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -4057,7 +4096,7 @@ html.standalone .install {
 
 /* El botón Pública/Privada va dentro del recuadro del código: que no herede su letra gigante */
 .code-box .visibility b {
-  font: 800 15px/1.2 var(--font, system-ui, sans-serif);
+  font: 800 15px/1.2 var(--font-num);
   letter-spacing: normal;
   user-select: none;
 }
@@ -4849,7 +4888,7 @@ html.standalone .install {
 }
 .wb-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 @media (max-width: 520px) {
@@ -5793,7 +5832,8 @@ body.hovermode #btn-brake {
   padding: 1px 7px;
   border-radius: 6px;
   background: rgba(0, 0, 0, 0.5);
-  font: 700 11px/1.4 ui-monospace, monospace;
+  font: 700 11px/1.4 var(--font-num);
+  font-variant-numeric: tabular-nums;
   color: #6f6;
   pointer-events: none !important;
   z-index: 4;
@@ -5860,4 +5900,61 @@ body.hovermode #btn-brake {
   font-size: 11px;
   color: var(--muted);
   margin-top: 2px;
+}
+
+/* ---------------------------------------------------------------- Tipografía
+   Chakra Petch (angulosa, de cabina de caza) para títulos, botones y cifras del HUD;
+   Barlow (estrecha y muy legible) para el resto. Cifras que cambian: tabulares. */
+h1,
+h2,
+h3,
+h4,
+.panel h1,
+.panel h2,
+.panel h3,
+button,
+.pill,
+#countdown,
+.split,
+.hb-pos,
+#hover-board .hb-lap,
+.cb-name,
+#mission-title,
+.mode-card b,
+.tut-card b,
+#lock-state,
+.credits {
+  font-family: var(--font-display);
+}
+.panel h1 {
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+.panel h2 {
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+button {
+  letter-spacing: 0.01em;
+}
+.stats b,
+.hb-pos b {
+  font-family: var(--font-num);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+/* Dentro de los botones, solo el título va en Chakra Petch: subtítulos y descripciones en Barlow */
+button small,
+button p,
+button em,
+button .muted,
+button span:not(:first-child):not(.hn-icon),
+.first-goal small,
+.mode-card small {
+  font-family: var(--font-ui);
+}
+button b,
+button strong {
+  font-family: var(--font-display);
 }
